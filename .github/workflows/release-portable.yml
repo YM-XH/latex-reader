@@ -58,10 +58,14 @@ jobs:
         shell: pwsh
         run: |
           $tag = "${{ steps.ver.outputs.tag }}"
-          $files = Get-ChildItem -Path dist -File | Select-Object -ExpandProperty FullName
+          $files = @(Get-ChildItem -Path dist -File | Select-Object -ExpandProperty FullName)
+          $prevEap = $ErrorActionPreference
+          $ErrorActionPreference = 'Continue'
           gh release view $tag *> $null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag $files --clobber
+          $exists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = $prevEap
+          if ($exists) {
+            gh release upload $tag @files --clobber
           } else {
-            gh release create $tag $files --title "LaTeX Reader $tag" --generate-notes
+            gh release create $tag @files --title "LaTeX Reader $tag" --generate-notes
           }

@@ -1,6 +1,6 @@
 {
   "name": "latex-reader",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "skills": "./skills/",
   "hooks": "./hooks/hooks.json",
   "description": "在 ChatGPT 桌面端审阅本地 LaTeX 论文、定位行号、读取和回复批注。",
