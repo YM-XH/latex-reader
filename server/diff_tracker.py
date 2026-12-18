@@ -107,6 +107,7 @@ def _default_meta(paper_dir: Path, main_tex: Path) -> dict[str, Any]:
         "lastAiConvId": None,
         "lastAiTurnId": None,
         "reviewMarkedAt": None,
+        "reviewMarkedTs": 0.0,
         "turnStartedAt": None,
     }
 
@@ -409,6 +410,7 @@ def mark_reviewed(data_dir: Path, main_tex: Path) -> dict[str, Any]:
     meta = _load_meta(root, paper_dir, resolved_main)
     meta["preferredMode"] = "review"
     meta["reviewMarkedAt"] = _now_iso()
+    meta["reviewMarkedTs"] = time.time()
     meta["turnStartedAt"] = None
     meta["aiRevision"] = int(meta.get("aiRevision") or 0) + 1
     _atomic_write_json(root / "meta.json", meta)

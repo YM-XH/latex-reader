@@ -193,6 +193,41 @@ def _handle_post_invocation(payload: dict[str, Any], conv_id: str) -> None:
     )
 
 
+def _resolve_owning_main_tex(edited_path: Path) -> Path:
+    """Resolve an edited subfile (e.g. sections/method.tex) back to its owning main .tex."""
+    from latex_parser import collect_paper_tex_files, resolve_main_tex  # noqa: E402
+
+    cur = edited_path.resolve()
+    if cur.suffix.lower() != ".tex" or not cur.is_file():
+        return resolve_main_tex(str(cur))
+    try:
+        head = cur.read_text(encoding="utf-8", errors="replace")[:8192]
+        if "\\documentclass" in head:
+            return cur
+    except OSError:
+        return cur
+
+    for cand_dir in [cur.parent, *list(cur.parents)[:4]]:
+        if not cand_dir.is_dir():
+            continue
+        tex_files = sorted(
+            (p for p in cand_dir.glob("*.tex") if p.is_file() and not p.name.lower().endswith("_backup.tex")),
+            key=lambda p: (p.name.lower() != "main.tex", p.name.lower()),
+        )
+        for cand_main in tex_files[:40]:
+            if cand_main.resolve() == cur:
+                continue
+            try:
+                if "\\documentclass" not in cand_main.read_text(encoding="utf-8", errors="replace")[:8192]:
+                    continue
+                rel_target = cur.relative_to(cand_dir.resolve()).as_posix()
+                if rel_target in collect_paper_tex_files(cand_main):
+                    return cand_main.resolve()
+            except Exception:
+                continue
+    return cur
+
+
 def _handle_post_tool_use(payload: dict[str, Any], conv_id: str) -> None:
     if not payload.get("error"):
         tool_call = payload.get("toolCall") or {}
@@ -210,9 +245,8 @@ def _handle_post_tool_use(payload: dict[str, Any], conv_id: str) -> None:
                         _ensure_server_path()
                         from comment_store import save_app_state  # noqa: E402
                         from diff_tracker import record_ai_edit  # noqa: E402
-                        from latex_parser import resolve_main_tex  # noqa: E402
 
-                        main_tex = resolve_main_tex(str(path))
+                        main_tex = _resolve_owning_main_tex(path)
                         if main_tex.is_file():
                             save_app_state(DEFAULT_DATA_DIR, str(main_tex))
                             if path.suffix.lower() == ".tex":

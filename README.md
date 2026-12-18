@@ -19,7 +19,13 @@
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File ".\desktop\register.ps1"
 ```
 
-注册时会生成仅本机使用的 `desktop/plugin/.mcp.json`。请保留完整目录。更新时在原目录替换源码或执行 `git pull --ff-only`，再运行注册脚本并重启客户端。移动目录后也要重新注册。
+注册时会生成仅本机使用的 `desktop/plugin/.mcp.json`。请保留完整目录。移动目录后需要重新注册。
+
+### 一键双端更新
+
+后续有新版本时，在目录中直接双击 **`Update-Reader.cmd`**（macOS / Linux 运行 `bash ./scripts/update.sh`）：
+- `git clone` 目录会自动 `git pull --ff-only`；zip / 便携包解压目录会自动拉取最新 Release 源码覆盖更新（不删除本地审阅记录与 `.venv`）；
+- 自动探测本机已安装的宿主，一次同步更新 **Antigravity** 与 **ChatGPT / Codex**（更新完成后重启对应客户端即可生效）。
 
 ### 第一次使用
 
@@ -35,8 +41,8 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File ".\desktop\registe
 
 - 默认遵循客户端审批设置。插件声明每个工具的实际读写范围。读取批注为只读操作，其余工具会更新本地状态、保存快照或写入批注回复。工具本身不改写论文，正文由编辑器或助手另行修改。
 - 希望允许这六项操作时，注册后可选运行 **Approve-Reader.cmd** 并重启。脚本先备份 Codex 用户配置，再写入本插件的六条授权，不会更改其他工具或自动信任钩子。遇到已有自定义策略时停止。撤销时从配置中移除对应的六个工具授权段。客户端或组织策略仍可能要求确认。
-- 默认在论文目录的 `.latex-reader-comments.json` 保存批注。论文目录只读时，新增批注保存在 `.desktop-data/local-comments/`。建议在论文仓库中忽略批注文件。
-- `.desktop-data/` 包含论文路径、快照和审阅记录。请勿公开或随源码上传。工具返回给助手的内容可能包含原文、差异和批注。只在可信项目中启用。
+- 默认在论文目录的 `.latex-reader-comments.json` 保存批注。论文目录只读时，新增批注保存在 `~/.local/share/latex-reader/local-comments/`。建议在论文仓库中忽略批注文件。
+- `~/.local/share/latex-reader/` 是 **ChatGPT / Codex 与 Antigravity 共享的本地数据目录**，保存论文路径、审阅基线、轮次快照与审阅记录，使双端对同一篇 `.tex` 的修改高亮与「已审阅」状态实时互通（可用 `LATEX_READER_DESKTOP_DATA` 覆盖隔离）。请勿公开或随源码上传。工具返回给助手的内容可能包含原文、差异和批注。只在可信项目中启用。
 - 阅读服务仅监听本机回环地址，默认在 18765–18772 之间选择端口。可用 `LATEX_READER_DESKTOP_PORT` 指定固定端口。旧标签无法连接时，请让助手重新打开当前论文并使用新返回的页面。
 
 ### 验证安装

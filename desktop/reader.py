@@ -22,7 +22,7 @@ import comment_store as store
 from plugin.hooks import review
 from start_reader import _open_viewer
 
-DATA = Path(os.environ.get('LATEX_READER_DESKTOP_DATA') or ROOT / '.desktop-data')
+DATA = Path(os.environ.get('LATEX_READER_DESKTOP_DATA') or store.DEFAULT_DATA_DIR)
 CARD = ROOT / 'desktop/plugin/review.html'
 VERSION = json.loads((CARD.parent/'.codex-plugin/plugin.json').read_text('utf8'))['version']
 CARD_URI = 'ui://latex-reader/review-v'+VERSION.replace('.','-')+'.html'
@@ -69,9 +69,13 @@ def receipt(main):
 
 def reviewed(main,key,stamp):
     try:
-        return json.loads(receipt(main).read_text('utf8')) == [key,stamp]
+        if json.loads(receipt(main).read_text('utf8')) == [key,stamp]:
+            return True
     except (OSError,ValueError):
-        return False
+        pass
+    root = diff._baseline_root(DATA,main.parent)
+    meta = diff._load_meta(root,main.parent,main)
+    return float(meta.get('reviewMarkedTs') or 0.0) >= float(stamp or 0.0)
 
 def other_reviews(main):
     items = []
@@ -137,7 +141,13 @@ def finish_edit(main,token):
             db.execute('DELETE FROM changes WHERE stamp<?',(now-30*86400,))
     finally:
         db.close()
-    return review.get_review(DATA,key=token,main=main)
+    record = review.get_review(DATA,key=token,main=main)
+    if record:
+        try:
+            review.sync_shared_baseline(DATA,main,token,record['changes'],record['stamp'])
+        except Exception:
+            pass
+    return record
 
 def saved_review(main,folder):
     root = diff._baseline_root(DATA,main.parent)
@@ -198,7 +208,18 @@ def paper(target=None):
     return path
 
 def initial_state():
-    if not (DATA / 'state.json').exists():
+    DATA.mkdir(parents=True, exist_ok=True)
+    legacy = ROOT / '.desktop-data'
+    if legacy.is_dir() and legacy.resolve() != DATA.resolve():
+        old_db = legacy / 'reviews.sqlite'
+        new_db = DATA / 'reviews.sqlite'
+        if old_db.is_file() and not new_db.exists():
+            try:
+                import shutil
+                shutil.copy2(old_db, new_db)
+            except OSError:
+                pass
+    if not (DATA / 'state.json').exists() and DATA.resolve() != store.DEFAULT_DATA_DIR.resolve():
         last = store.load_app_state(store.DEFAULT_DATA_DIR)
         for p in reversed((last.get('recent') or [])[:10]):
             if isinstance(p, str) and Path(p).suffix.lower() == '.tex' and Path(p).is_file() and 'scratch' not in Path(p).parts:

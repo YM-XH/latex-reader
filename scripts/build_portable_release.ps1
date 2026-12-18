@@ -85,6 +85,7 @@ try {
         "Open-Reader.cmd",
         "README.md",
         "Register-ChatGPT.cmd",
+        "Update-Reader.cmd",
         "codex",
         "desktop",
         "hooks",
@@ -95,6 +96,7 @@ try {
         "plugin.json",
         "requirements.txt",
         "rules",
+        "scripts",
         "server",
         "sidecars",
         "ui"

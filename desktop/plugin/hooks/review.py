@@ -1,10 +1,12 @@
 """Two-phase local LaTeX review. No network, shell execution or browser launch."""
 import difflib
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sqlite3
 import sys
 import time
@@ -19,9 +21,157 @@ TEX = re.compile(r'''(?i)["']([^"'\r\n]+?\.tex)["']|(?<![\w.])([^\s"'|<>();,=]+?
 def data_path():
     if os.environ.get('LATEX_READER_DESKTOP_DATA'):
         return Path(os.environ['LATEX_READER_DESKTOP_DATA'])
-    cfg = json.loads((Path(__file__).resolve().parents[1]/'.mcp.json').read_text('utf-8'))
-    reader = Path(cfg['mcpServers']['latex_reader']['args'][2])
-    return reader.resolve().parents[1]/'.desktop-data'
+    return Path.home() / '.local' / 'share' / 'latex-reader'
+
+
+def _paper_key(paper_dir):
+    return hashlib.sha1(str(paper_dir.resolve()).lower().encode('utf-8')).hexdigest()[:12]
+
+
+def _atomic_write_text(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f'{path.name}.{os.getpid()}.tmp')
+    tmp.write_text(text, encoding='utf-8')
+    os.replace(tmp, path)
+
+
+def _safe_child(base, rel):
+    root = base.resolve()
+    cand = (root / rel).resolve()
+    try:
+        cand.relative_to(root)
+    except ValueError:
+        return None
+    return cand
+
+
+def _collect_tex_files(main):
+    paper_dir = main.parent.resolve()
+    found = {main.name}
+    seen = set()
+
+    def walk(cur, depth):
+        if depth > 8 or cur in seen or not cur.is_file():
+            return
+        seen.add(cur)
+        try:
+            found.add(cur.relative_to(paper_dir).as_posix())
+        except ValueError:
+            pass
+        code = re.sub(r'(?m)(?<!\\)%.*$', '', read(cur) or '')
+        for raw in INCLUDE.findall(code):
+            name = raw.strip()
+            name = name if name.lower().endswith('.tex') else name + '.tex'
+            nxt = resolve_file(name, paper_dir)
+            if not nxt or not nxt.is_file():
+                nxt = resolve_file(name, cur.parent)
+            if nxt and nxt.is_relative_to(paper_dir):
+                walk(nxt, depth + 1)
+
+    walk(main.resolve(), 0)
+    return sorted(found)
+
+
+def sync_shared_baseline(data, main, key, changes, stamp):
+    """Mirror a Codex review turn into the shared Antigravity/Codex baselines directory."""
+    resolved_main = Path(main).resolve()
+    paper_dir = resolved_main.parent.resolve()
+    root = Path(data).expanduser().resolve() / 'baselines' / _paper_key(paper_dir)
+    latest_dir = root / 'latest'
+    review_dir = root / 'review'
+    turn_dir = root / 'turn'
+    meta_path = root / 'meta.json'
+
+    meta = {
+        'paperDir': str(paper_dir),
+        'mainTex': str(resolved_main),
+        'preferredMode': 'auto',
+        'aiRevision': 0,
+        'lastAiEditTs': 0.0,
+        'lastAiEditAt': None,
+        'lastAiConvId': None,
+        'lastAiTurnId': None,
+        'reviewMarkedAt': None,
+        'reviewMarkedTs': 0.0,
+        'turnStartedAt': None,
+    }
+    if meta_path.is_file():
+        try:
+            loaded = json.loads(meta_path.read_text(encoding='utf-8'))
+            if isinstance(loaded, dict):
+                meta.update(loaded)
+        except Exception:
+            pass
+
+    now_iso = datetime.now(timezone.utc).astimezone().isoformat(timespec='seconds')
+    all_rels = _collect_tex_files(resolved_main)
+
+    if changes:
+        has_review = review_dir.is_dir() and any(p.is_file() for p in review_dir.rglob('*'))
+        if not has_review:
+            for rel in all_rels:
+                dst = _safe_child(review_dir, rel)
+                if not dst:
+                    continue
+                if rel in changes:
+                    _atomic_write_text(dst, changes[rel][0])
+                else:
+                    src = _safe_child(paper_dir, rel)
+                    txt = read(src) if src else None
+                    if txt is not None:
+                        _atomic_write_text(dst, txt)
+        else:
+            for rel, (old_txt, _) in changes.items():
+                dst = _safe_child(review_dir, rel)
+                if dst and not dst.is_file():
+                    _atomic_write_text(dst, old_txt)
+
+        new_turn = (meta.get('lastAiTurnId') != key) or not (turn_dir.is_dir() and any(p.is_file() for p in turn_dir.rglob('*')))
+        if new_turn:
+            shutil.rmtree(turn_dir, ignore_errors=True)
+            turn_dir.mkdir(parents=True, exist_ok=True)
+            for rel in all_rels:
+                dst = _safe_child(turn_dir, rel)
+                if not dst:
+                    continue
+                if rel in changes:
+                    _atomic_write_text(dst, changes[rel][0])
+                else:
+                    src = _safe_child(paper_dir, rel)
+                    txt = read(src) if src else None
+                    if txt is not None:
+                        _atomic_write_text(dst, txt)
+            meta['turnStartedAt'] = now_iso
+        else:
+            for rel, (old_txt, _) in changes.items():
+                dst = _safe_child(turn_dir, rel)
+                if dst and not dst.is_file():
+                    _atomic_write_text(dst, old_txt)
+
+        for rel, (_, new_txt) in changes.items():
+            lat = _safe_child(latest_dir, rel)
+            if lat:
+                _atomic_write_text(lat, new_txt)
+
+        if meta.get('preferredMode') in {'auto', 'git', None, ''}:
+            meta['preferredMode'] = 'review'
+        meta['mainTex'] = str(resolved_main)
+        meta['lastAiTurnId'] = key
+        meta['lastAiEditTs'] = float(stamp)
+        meta['lastAiEditAt'] = now_iso
+        meta['aiRevision'] = int(meta.get('aiRevision') or 0) + 1
+        _atomic_write_text(meta_path, json.dumps(meta, ensure_ascii=False, indent=2))
+    else:
+        for rel in all_rels:
+            src = _safe_child(paper_dir, rel)
+            lat = _safe_child(latest_dir, rel)
+            txt = read(src) if src else None
+            if lat and txt is not None:
+                _atomic_write_text(lat, txt)
+        if meta.get('lastAiTurnId') == key and turn_dir.is_dir():
+            shutil.rmtree(turn_dir, ignore_errors=True)
+        meta['aiRevision'] = int(meta.get('aiRevision') or 0) + 1
+        _atomic_write_text(meta_path, json.dumps(meta, ensure_ascii=False, indent=2))
 
 def digest(*parts):
     return hashlib.sha256(json.dumps(parts,ensure_ascii=False).encode()).hexdigest()[:32]
@@ -123,6 +273,7 @@ def process(event,data):
     db = connect(data)
     now = time.time()
     ids = set()
+    touched = {}
     try:
         with db:
             db.execute('BEGIN IMMEDIATE')
@@ -149,10 +300,17 @@ def process(event,data):
                    ON CONFLICT(id,path) DO UPDATE SET new=excluded.new,stamp=excluded.stamp""",
                    (key,str(main),raw,old,zlib.compress(new.encode()),now))
                 db.execute('DELETE FROM changes WHERE id=? AND old=new',(key,))
+                touched[key] = main
                 if db.execute('SELECT 1 FROM changes WHERE id=?',(key,)).fetchone():
                     ids.add(key)
     finally:
         db.close()
+    for key, main in touched.items():
+        try:
+            rec = get_review(data, key=key, main=main)
+            sync_shared_baseline(data, main, key, rec['changes'] if rec else {}, rec['stamp'] if rec else now)
+        except Exception:
+            pass
     if ids:
         notice = ('LaTeX Reader detected actual TeX changes. After completing the edits and before replying, '
                   'review each paper once using the explicit edit_id if available, otherwise these review IDs. '

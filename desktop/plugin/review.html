@@ -86,6 +86,6 @@ window.addEventListener('message',e=>{
 });
 window.addEventListener('openai:set_globals',e=>receive({_meta:e.detail?.globals?.toolResponseMetadata}));
 receive({_meta:window.openai?.toolResponseMetadata});
-send({id:1,method:'ui/initialize',params:{appInfo:{name:'LaTeX Reader',version:'1.4.1'},appCapabilities:{},protocolVersion:'2026-01-26'}});
+send({id:1,method:'ui/initialize',params:{appInfo:{name:'LaTeX Reader',version:'1.4.2'},appCapabilities:{},protocolVersion:'2026-01-26'}});
 new ResizeObserver(()=>send({method:'ui/notifications/size-changed',params:{height:document.body.scrollHeight}})).observe(document.body);
 </script></body></html>
