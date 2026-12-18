@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+*.egg-info/
+
+# Build & local caches
+.build_cache/
+*.tmp
+
+# Review comments & local runtime state
+.latex-reader-comments.json
+state.json
+turn_state.json
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "reader": {
+      "command": "python",
+      "args": [
+        "-X",
+        "utf8",
+        "${PLUGIN_ROOT}/server/mcp_server.py"
+      ]
+    }
+  }
+}

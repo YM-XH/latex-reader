@@ -1,0 +1,22 @@
+{
+  "command": "python",
+  "args": [
+    "-X",
+    "utf8",
+    "sidecar_server.py"
+  ],
+  "restart_policy": "on-failure",
+  "display_name": "LaTeX Reader",
+  "description": "Vector KaTeX LaTeX reader and line-anchored review comment panel.",
+  "has_web_ui": true,
+  "ui_config": {
+    "display_name": "LaTeX Reader",
+    "views": [
+      {
+        "path": "/ui.html",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
+        "title": "LaTeX Reader"
+      }
+    ]
+  }
+}
