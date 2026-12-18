@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
-from mcp.types import CallToolResult, TextContent
+from mcp.types import CallToolResult, TextContent, ToolAnnotations
 
 SERVER_DIR = Path(__file__).resolve().parent
 
@@ -40,6 +40,10 @@ DATA_DIR = Path(ARGS.data_dir).expanduser().resolve()
 
 mcp = FastMCP("latex-reader")
 
+# These tools maintain local reader state or append replies. None edits the
+# manuscript, deletes user content, or communicates with an external service.
+LOCAL_UPDATE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
+
 
 def _result(text: str, structured: dict[str, Any], is_error: bool = False) -> CallToolResult:
     return CallToolResult(
@@ -52,7 +56,7 @@ def _result(text: str, structured: dict[str, Any], is_error: bool = False) -> Ca
 def _resolve_target_tex(tex_path: str | None) -> Path | None:
     if tex_path and tex_path.strip():
         return resolve_main_tex(tex_path.strip())
-    default_tex = discover_default_tex(DATA_DIR)
+    default_tex = discover_default_tex(DATA_DIR, remember=False)
     if default_tex:
         return resolve_main_tex(default_tex)
     return None
@@ -60,6 +64,7 @@ def _resolve_target_tex(tex_path: str | None) -> Path | None:
 
 @mcp.tool(
     name="set_active_latex_paper",
+    annotations=LOCAL_UPDATE,
     title="Set Active LaTeX Paper",
     description="Set the active .tex paper tracked by the LaTeX Reader sidecar panel.",
     structured_output=False,
@@ -80,6 +85,7 @@ def set_active_latex_paper(tex_path: str) -> CallToolResult:
 
 @mcp.tool(
     name="read_latex_comments",
+    annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False),
     title="Read LaTeX Reader Comments",
     description="Read review comments left in the LaTeX Reader panel with exact .tex file paths, line numbers, quotes, and surrounding source lines.",
     structured_output=False,
@@ -99,7 +105,7 @@ def read_latex_comments(tex_path: str | None = None, status: str = "open") -> Ca
     for c in comments:
         src_file = (paper_dir / c["file"]).resolve()
         snippet = ""
-        if src_file.is_file():
+        if src_file.is_relative_to(paper_dir) and src_file.suffix.lower() == ".tex" and src_file.is_file():
             try:
                 all_lines = src_file.read_text(encoding="utf-8", errors="replace").splitlines()
                 s_idx = max(0, int(c["lineStart"]) - 3)
@@ -115,6 +121,7 @@ def read_latex_comments(tex_path: str | None = None, status: str = "open") -> Ca
 
 @mcp.tool(
     name="reply_latex_comment",
+    annotations=LOCAL_UPDATE,
     title="Reply to LaTeX Comment",
     description="Add an AI reply to a LaTeX Reader comment and optionally mark it resolved.",
     structured_output=False,

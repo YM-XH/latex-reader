@@ -36,9 +36,9 @@ def _load_comments_doc(paper_dir: Path) -> dict[str, Any]:
         data = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(data, dict) and isinstance(data.get("comments"), list):
             return data
-    except Exception:
-        pass
-    return {"comments": []}
+    except (ValueError, OSError) as exc:
+        raise ValueError(f"Cannot safely read comments: {path}") from exc
+    raise ValueError(f"Invalid comment file: {path}")
 
 
 def list_comments(paper_dir: Path, status: str | None = None) -> list[dict[str, Any]]:
@@ -163,7 +163,7 @@ def save_app_state(data_dir: Path, active_tex: str) -> dict[str, Any]:
     return state
 
 
-def discover_default_tex(data_dir: Path) -> str | None:
+def discover_default_tex(data_dir: Path, *, remember: bool = True) -> str | None:
     state = load_app_state(data_dir)
     active = state.get("activeTex")
     if isinstance(active, str) and Path(active).is_file():
@@ -171,13 +171,15 @@ def discover_default_tex(data_dir: Path) -> str | None:
 
     for item in state.get("recent") or []:
         if isinstance(item, str) and Path(item).is_file():
-            save_app_state(data_dir, item)
+            if remember:
+                save_app_state(data_dir, item)
             return str(Path(item).resolve())
 
     env_default = os.environ.get("LATEX_READER_DEFAULT_TEX", "").strip()
     if env_default:
         cand = Path(env_default).expanduser()
         if cand.is_file():
-            save_app_state(data_dir, str(cand))
+            if remember:
+                save_app_state(data_dir, str(cand))
             return str(cand.resolve())
     return None

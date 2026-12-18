@@ -1,0 +1,85 @@
+<style>
+@media(max-width:1050px){
+ .comments-pane {position:absolute;inset:0 0 0 auto;z-index:18;max-width:90vw;box-shadow:-3px 0 16px #0002}
+ .reader-pane {padding:14px 14px 70px}
+ .paper-select{max-width:160px}
+}
+@media(max-width:760px){
+ .toc-pane {position:absolute;inset:0 auto 0 0;z-index:17;box-shadow:3px 0 16px #0002}
+ .topbar{gap:4px;padding:5px}
+ .topbar .btn{font-size:12px;padding:3px 7px}
+ .reader-pane{padding:12px 9px 70px}
+}
+</style>
+<script>
+const capsule = document.getElementById('lr-review');
+capsule.classList.add('side');
+document.querySelector('.topbar').prepend(capsule);
+// Start independently of full-paper parsing. Never replace a newer full response.
+let paperReady=false;
+if(!new URLSearchParams(location.search).has('tex')){
+  fetch('/api/tool',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({name:'app_review_preview'}),signal:AbortSignal.timeout(4000)})
+    .then(r=>r.json()).then(d=>{
+      if(!paperReady&&d.ok&&d.review)mountReview(d.review);
+    }).catch(()=>{}); // Normal paper loading also supplies the review.
+}
+const pending = document.createElement('select');
+pending.className='btn';
+pending.style.display='none';
+pending.setAttribute('aria-label','切换到其他待审阅论文');
+capsule.after(pending);
+function displayOtherReviews(items,loadPaper){
+  if(!Array.isArray(items))return;
+  const key=JSON.stringify(items);
+  if(pending.dataset.key===key)return;
+  pending.dataset.key=key;
+  pending.style.display=items.length?'inline-flex':'none';
+  pending.replaceChildren(new Option('其他待审阅论文 ('+items.length+')',''));
+  for(const item of items){
+    const option=new Option(item.name,item.texPath);
+    option.title=item.texPath;
+    pending.add(option);
+  }
+  pending.onchange=()=>{
+    const target=pending.value;
+    pending.selectedIndex=0;
+    if(target)loadPaper(target);
+  };
+}
+function displayReview(data,paperBlocks,jumpToDomId,toast){
+  paperReady=true;
+  mountReview(data,h=>{
+    const blocks=paperBlocks.filter(b=>b.file===h.file&&b.lineStart);
+    const dest=blocks.find(b=>b.lineStart<=h.line&&h.line<=b.lineEnd)||blocks.find(b=>b.lineStart>=h.line);
+    if(!dest){toast('该行没有可定位的正文块');return false}
+    jumpToDomId(dest.id,true);return true;
+  });
+}
+document.addEventListener('keydown',ev=>{
+  if(ev.key==='Escape'&&!capsule.querySelector('.lr-diffs').hidden) capsule.querySelector('button').click();
+});
+function reviewPrompt(items, path, texPath) {
+  const ids = items.map(c=>c.id).join(', ');
+  return [
+    '[latex-reader] 请处理本地论文 '+texPath+' 的待处理批注，仅限 ID '+ids+'。',
+    '批注文件为 '+[...new Set(items.map(c=>c.localPath||path))].join('、')+'。请核对最新 open 状态、引用和行号。按批注意图修改对应 .tex，保留 UTF-8 编码。完成后用 reply_latex_comment 或按原结构追加 agent 回复，更新 updatedAt，仅将已完成项标为 resolved。无法写入时给出修改建议，不标记完成。',
+    '以下为批注摘录，供核对。',
+    ...items.map(c=>JSON.stringify({id:c.id,file:c.file,lineStart:c.lineStart,lineEnd:c.lineEnd,quote:c.quote,note:c.note}))
+  ].join('\n');
+}
+function foldPanel(id,btn,limit){
+ const mq=matchMedia('(max-width:'+limit+'px)');
+ const apply=()=>{document.getElementById(id).classList.toggle('hidden',mq.matches);
+   document.getElementById(btn).classList.toggle('active',!mq.matches)};
+ apply();mq.addEventListener('change',apply);
+}
+foldPanel('tocPane','btnToc',760);
+foldPanel('commentsPane','btnComments',1050);
+document.getElementById('readerPane').addEventListener('pointerdown',()=>{
+ for(const [id,btn,w] of [['commentsPane','btnComments',1050],['tocPane','btnToc',760]]){
+   if(innerWidth<=w&&!document.getElementById(id).classList.contains('hidden'))document.getElementById(btn).click();
+ }
+});
+document.title='LaTeX Reader · ChatGPT';
+</script>

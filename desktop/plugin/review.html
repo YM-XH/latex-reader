@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LaTeX Reader</title>
+<style>html{color-scheme:dark light}body{margin:0}</style></head><body>
+<!-- component -->
+<style>
+.lr-review{font:13px/1.6 "Microsoft YaHei",system-ui,sans-serif;color:inherit;min-width:0}
+.lr-review [hidden]{display:none!important}
+.lr-review button{font:inherit;color:inherit;cursor:pointer}
+.lr-review .lr-pill{border:1px solid #0d948867;border-radius:999px;background:#14b8a614;display:flex;align-items:center;gap:7px;padding:5px 12px;font-weight:600;max-width:100%}
+.lr-review .lr-pill:hover,.lr-review .lr-pill[aria-expanded=true]{background:#14b8a62a}
+.lr-pill b{font-size:11px;background:#0f766e;color:white;border-radius:15px;padding:0 6px}
+.lr-pill em{font-style:normal;font-weight:400;max-width:24ch;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.75}
+.lr-review details{border-top:1px solid #8696a333;margin-top:8px}
+.lr-review summary{font-weight:600;font-size:12px;padding:7px 0;cursor:pointer;overflow-wrap:anywhere}
+.lr-review pre{font:13px/1.6 ui-monospace,Consolas,"Microsoft YaHei",monospace;white-space:pre-wrap;overflow-wrap:anywhere;margin:3px 0;padding:7px 10px;border-radius:4px}
+.lr-review .lr-old{background:#e6505014;border-left:3px solid #dc6868}
+.lr-review .lr-new{background:#10b98117;border-left:3px solid #109977}
+.lr-review mark{background:#fbbf2466;color:inherit;font-weight:700;outline:1px solid #d9770670;border-radius:2px}
+.lr-review .lr-go{color:inherit;background:none;border:none;text-decoration:underline;font-size:12px}
+.lr-review .lr-diffs{max-height:430px;overflow:auto;overscroll-behavior:contain;padding:5px 8px 10px}
+.lr-review .lr-info{font-size:12px;opacity:.75;padding:6px 0}
+.lr-review .lr-close{float:right;border:0;background:transparent;padding:4px 6px;color:inherit}
+.lr-review.side .lr-pill{padding:2px 9px;font-size:12px}
+.lr-review.side .lr-diffs{position:absolute;left:6px;right:6px;top:100%;max-height:65vh;z-index:55;background:var(--lr-bg-2);border:1px solid var(--lr-border);border-radius:10px;box-shadow:0 8px 24px #0003;padding:10px 14px}
+.topbar:has(.lr-review){position:relative;z-index:45}
+</style>
+<div class="lr-review" id="lr-review" hidden>
+<button type="button" class="lr-pill" aria-expanded="false" aria-controls="lr-diffs">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 3h10l4 4v14H5z M14 3v6h5 M8 12h8 M8 16h5"/></svg>
+<span>审阅本轮修改</span><em></em><b></b></button>
+<div class="lr-diffs" id="lr-diffs" hidden></div>
+</div>
+<script>
+function mountReview(data,jump){
+ const root=document.getElementById('lr-review'), pill=root.querySelector('button'), list=root.querySelector('.lr-diffs');
+ const key=data&&[data.id,data.stamp,data.stale,!!jump].join('/');
+ if(root.dataset.key===key)return;
+ root.dataset.key=key||'';root.hidden=!data;list.replaceChildren();
+ if(!data)return;
+ const add=(parent,tag,cls,txt)=>{let x=document.createElement(tag);x.className=cls;x.textContent=txt;parent.appendChild(x);return x};
+ root.querySelector('span').textContent=data.saveOnly?'审阅最近保存':'审阅本轮修改';
+ root.querySelector('em').textContent=jump?'':data.name;
+ root.querySelector('em').hidden=!!jump;
+ root.querySelector('b').textContent=data.hunks.length+(data.clipped?'+':'');
+ function show(open){list.hidden=!open;pill.setAttribute('aria-expanded',String(open))}
+ show(!data.stale);
+ list.scrollTop=0;
+ pill.onclick=()=>show(list.hidden);
+ add(list,'button','lr-close','收起 ×').onclick=()=>{show(false);pill.focus()};
+ add(list,'div','lr-info',data.name+(data.saveOnly?' · 与上次加载的内容对照':' · 本轮修改前后对照')+(data.stale?' · 文件随后有变动，以下为保存的快照':''));
+ for(const h of data.hunks){
+   const row=add(list,'details','','');row.open=true;
+   add(row,'summary','',h.file+'  ·  L'+h.originalLine+' → L'+h.line);
+   if(jump&&h.new&&!data.stale)add(row,'button','lr-go','定位正文').onclick=()=>{if(jump(h))show(false)};
+   const before=Array.from(h.old),after=Array.from(h.new);
+   let start=0,tail=0;
+   const limit=Math.min(before.length,after.length);
+   while(start<limit&&before[start]===after[start])start++;
+   while(tail<limit-start&&before[before.length-tail-1]===after[after.length-tail-1])tail++;
+   function render(chars,cls,sign){
+     if(!chars.length)return;
+     const end=chars.length-tail;
+     const pre=add(row,'pre',cls,sign+chars.slice(0,start).join(''));
+     const changed=chars.slice(start,end).join('');
+     if((start||tail)&&changed.trim()&&changed.length<=120)add(pre,'mark','',changed);
+     else pre.append(changed);
+     pre.append(chars.slice(end).join(''));
+   }
+   render(before,'lr-old','− ');
+   render(after,'lr-new','+ ');
+ }
+ if(data.clipped)add(list,'div','lr-info','预览已截断，请在论文中检查完整改动。');
+}
+</script>
+<!-- /component -->
+<script>
+const send=(payload)=>{if(window.parent!==window)window.parent.postMessage({jsonrpc:'2.0',...payload},'*')};
+function receive(result){
+ const data=result?._meta?.review||result?.review;
+ if(data)mountReview(data);
+}
+window.addEventListener('message',e=>{
+ if(e.source!==window.parent||e.data?.jsonrpc!=='2.0')return;
+ if(e.data.id===1&&e.data.result)send({method:'ui/notifications/initialized',params:{}});
+ if(e.data.method==='ui/notifications/tool-result')receive(e.data.params);
+});
+window.addEventListener('openai:set_globals',e=>receive({_meta:e.detail?.globals?.toolResponseMetadata}));
+receive({_meta:window.openai?.toolResponseMetadata});
+send({id:1,method:'ui/initialize',params:{appInfo:{name:'LaTeX Reader',version:'1.4.0'},appCapabilities:{},protocolVersion:'2026-01-26'}});
+new ResizeObserver(()=>send({method:'ui/notifications/size-changed',params:{height:document.body.scrollHeight}})).observe(document.body);
+</script></body></html>

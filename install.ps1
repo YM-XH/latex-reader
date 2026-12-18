@@ -48,7 +48,11 @@ if ($uv) {
         & $sysPy -m venv $VenvDir
         if ($LASTEXITCODE -ne 0) { throw "python -m venv failed" }
     }
-    & $VenvPython -m pip install --upgrade pip
+    & $VenvPython -m pip --version
+    if ($LASTEXITCODE -ne 0) {
+        & $VenvPython -m ensurepip --upgrade
+        if ($LASTEXITCODE -ne 0) { throw "Unable to initialize pip" }
+    }
     & $VenvPython -m pip install -r $ReqFile
     if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
 }

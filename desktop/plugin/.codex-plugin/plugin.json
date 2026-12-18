@@ -1,0 +1,22 @@
+{
+  "name": "latex-reader",
+  "version": "1.4.0",
+  "skills": "./skills/",
+  "hooks": "./hooks/hooks.json",
+  "description": "在 ChatGPT 桌面端审阅本地 LaTeX 论文、定位行号、读取和回复批注。",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "LaTeX Reader",
+    "shortDescription": "逐轮审阅 LaTeX 修改、定位正文与回复批注",
+    "category": "Productivity",
+    "capabilities": [
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "审阅本轮 LaTeX 修改。",
+      "打开 LaTeX Reader，显示当前论文。",
+      "列出论文中尚未处理的 LaTeX Reader 批注。"
+    ]
+  }
+}

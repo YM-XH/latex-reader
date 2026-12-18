@@ -1,0 +1,31 @@
+{
+  "description": "Capture local LaTeX changes by turn and offer review inside ChatGPT.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^(apply_patch|Bash|exec_command|Edit|Write|MultiEdit|mcp__.*__(edit_file|write_file|apply_patch))$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$PLUGIN_ROOT/hooks/review.py\"",
+            "commandWindows": "& \"$HOME\\.local\\share\\latex-reader\\.venv\\Scripts\\python.exe\" -X utf8 \"$env:PLUGIN_ROOT\\hooks\\review.py\"; exit $LASTEXITCODE",
+            "timeout": 8
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^(apply_patch|Bash|exec_command|Edit|Write|MultiEdit|mcp__.*__(edit_file|write_file|apply_patch))$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$PLUGIN_ROOT/hooks/review.py\"",
+            "commandWindows": "& \"$HOME\\.local\\share\\latex-reader\\.venv\\Scripts\\python.exe\" -X utf8 \"$env:PLUGIN_ROOT\\hooks\\review.py\"; exit $LASTEXITCODE",
+            "timeout": 8
+          }
+        ]
+      }
+    ]
+  }
+}

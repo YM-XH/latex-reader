@@ -1,0 +1,20 @@
+{
+  "name": "latex-reader-local",
+  "interface": {
+    "displayName": "LaTeX Reader Local"
+  },
+  "plugins": [
+    {
+      "name": "latex-reader",
+      "source": {
+        "source": "local",
+        "path": "./desktop/plugin"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

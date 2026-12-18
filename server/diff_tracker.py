@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 from typing import Any
 
@@ -34,6 +35,19 @@ _BASELINE_BLOCKS_CACHE: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
 
 def _git_exe() -> str | None:
     return shutil.which("git")
+
+
+def _git_output(args: list[str], timeout: float) -> str | None:
+    # A Windows git.cmd wrapper can leave children holding redirected pipes
+    # after timeout. Never share MCP stdin or wait for a pipe EOF here.
+    with tempfile.TemporaryFile() as output:
+        proc = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=output,
+                              stderr=subprocess.DEVNULL, timeout=timeout,
+                              creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        if proc.returncode:
+            return None
+        output.seek(0)
+        return output.read().decode("utf-8", errors="replace")
 
 _INLINE_LATEX_RE = re.compile(
     r"\$\$.*?\$\$"
@@ -129,16 +143,9 @@ def _git_repo_root(paper_dir: Path) -> Path | None:
         _GIT_ROOT_CACHE[key] = None
         return None
     try:
-        proc = subprocess.run(
-            [git_bin, "-C", str(paper_dir.resolve()), "rev-parse", "--show-toplevel"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=3,
-        )
-        if proc.returncode == 0 and proc.stdout.strip():
-            root = str(Path(proc.stdout.strip()).resolve())
+        top = _git_output([git_bin, "-C", str(paper_dir.resolve()), "rev-parse", "--show-toplevel"], 3)
+        if top and top.strip():
+            root = str(Path(top.strip()).resolve())
             _GIT_ROOT_CACHE[key] = root
             return Path(root)
     except Exception:
@@ -157,16 +164,7 @@ def _read_git_head_text(paper_dir: Path, file_path: Path) -> str | None:
     except ValueError:
         return None
     try:
-        proc = subprocess.run(
-            [git_bin, "-C", str(repo_root), "show", f"HEAD:{git_rel}"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=4,
-        )
-        if proc.returncode == 0:
-            return proc.stdout
+        return _git_output([git_bin, "-C", str(repo_root), "show", f"HEAD:{git_rel}"], 4)
     except Exception:
         pass
     return None
@@ -762,6 +760,7 @@ def annotate_paper_diff(
     main_tex: Path,
     parsed: dict[str, Any],
     requested_mode: str | None = None,
+    manual_git: bool = False,
 ) -> dict[str, Any]:
     """Compare parsed paper blocks against the active baseline and annotate changed blocks inline."""
     resolved_main = main_tex.resolve()
@@ -774,13 +773,18 @@ def annotate_paper_diff(
         available.append("review")
     if _dir_has_files(root / "turn"):
         available.append("turn")
-    if _git_repo_root(paper_dir) is not None:
+    if manual_git and requested_mode != "git":
+        if _git_exe() and any((p / ".git").exists() for p in (paper_dir, *paper_dir.parents)):
+            if not available:
+                available.append("none")
+            available.append("git")
+    elif _git_repo_root(paper_dir) is not None:
         available.append("git")
 
     def _pick_auto() -> str:
         if "review" in available:
             return "review"
-        if "git" in available:
+        if "git" in available and not manual_git:
             return "git"
         return "none"
 
@@ -792,7 +796,7 @@ def annotate_paper_diff(
     pref = str(meta.get("preferredMode") or "auto").lower()
     if req in {"review", "turn", "git"} and req in available:
         active_mode = req
-    elif pref in available:
+    elif pref in available and not (manual_git and pref == "git"):
         active_mode = pref
     else:
         active_mode = _pick_auto()

@@ -1,10 +1,51 @@
 # LaTeX Reader
 
-一个面向 AI 论文写作与审稿工作流的**离线矢量 KaTeX LaTeX 阅读器与行号锚定批注面板**。
+在 ChatGPT 桌面端或 Codex 中审阅本地 LaTeX 论文。修改完成后，可以在同一对话查看原文与新文、跳转到对应行，并对选中的文字或公式添加批注。也支持 Antigravity 和独立阅读窗口。
 
-不依赖 TeX Live / MiKTeX 编译整篇 PDF，也没有 WASM PDF 浏览器的滚动发糊与卡顿——直接解析 `.tex`（及递归 `\input` / `\include` 子文件、`.bib`、插图）为结构化矢量网页，内置 **AI 修改 Diff 标色追踪**、**划词精确锚定 `.tex` 行号批注**，以及 **Antigravity 原生 Sidecar 插件**与 **Codex / 独立无边框应用窗**两种使用方式。
+阅读器直接解析 `.tex`、递归引用的子文件、参考文献和插图，使用内置 KaTeX 排版。阅读时无需 TeX 发行版或联网获取字体。自定义宏、浮动体和分页可能与编译结果不同，定稿请检查编译出的 PDF。
 
----
+## ChatGPT / Codex 桌面插件 · Windows
+
+1. 下载 [发布版本](https://github.com/YM-XH/latex-reader/releases) 的 Source code (zip)，完整解压到可写的固定目录，或使用 `git clone https://github.com/YM-XH/latex-reader.git`。
+2. 安装 Python 3.10 或更高版本，启动支持本地插件的 ChatGPT 或 Codex 桌面端。也可以使用已加入 PATH 的 Codex CLI 进行注册。
+3. 在解压目录双击 **Register-ChatGPT.cmd**。首次安装需要联网获取 Python 依赖。看到 `installed and verified` 后，完全退出并重启客户端。
+4. 在设置的 Hooks 页面核对 LaTeX Reader 的 PreToolUse 和 PostToolUse。需要自动记录编辑时启用这两个钩子。插件也支持通过显式快照审阅修改。
+
+也可以在仓库根目录的 PowerShell 或 CMD 中运行以下命令。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File ".\desktop\register.ps1"
+```
+
+注册时会生成仅本机使用的 `desktop/plugin/.mcp.json`。请保留完整目录。更新时在原目录替换源码或执行 `git pull --ff-only`，再运行注册脚本并重启客户端。移动目录后也要重新注册。
+
+### 第一次使用
+
+在论文所在项目中发送以下示例请求，把路径和修改内容换成自己的。
+
+> 用 LaTeX Reader 打开当前项目的 main.tex，列出待处理批注。
+
+> 把摘要第一句中的“本工作”改成“本文”，保存后展示本轮修改。
+
+编辑开始时记录原文，结束时对照最终保存结果。同一轮中多次保存只展示最终差异。若没有本轮快照，界面会明确标出“最近一次保存”。修改全部撤销时不会生成新的对照。对话侧栏需要客户端提供可见的内置浏览器，打开操作由助手发起。纯命令行环境可使用下文的独立窗口。
+
+### 调用权限与数据
+
+- 默认遵循客户端审批设置。插件声明每个工具的实际读写范围。读取批注为只读操作，其余工具会更新本地状态、保存快照或写入批注回复。工具本身不改写论文，正文由编辑器或助手另行修改。
+- 希望允许这六项操作时，注册后可选运行 **Approve-Reader.cmd** 并重启。脚本先备份 Codex 用户配置，再写入本插件的六条授权，不会更改其他工具或自动信任钩子。遇到已有自定义策略时停止。撤销时从配置中移除对应的六个工具授权段。客户端或组织策略仍可能要求确认。
+- 默认在论文目录的 `.latex-reader-comments.json` 保存批注。论文目录只读时，新增批注保存在 `.desktop-data/local-comments/`。建议在论文仓库中忽略批注文件。
+- `.desktop-data/` 包含论文路径、快照和审阅记录。请勿公开或随源码上传。工具返回给助手的内容可能包含原文、差异和批注。只在可信项目中启用。
+- 阅读服务仅监听本机回环地址，默认在 18765–18772 之间选择端口。可用 `LATEX_READER_DESKTOP_PORT` 指定固定端口。旧标签无法连接时，请让助手重新打开当前论文并使用新返回的页面。
+
+### 验证安装
+
+在仓库根目录用 PowerShell 运行以下测试。测试使用临时论文，不会修改现有论文。
+
+```powershell
+$python = "$HOME\.local\share\latex-reader\.venv\Scripts\python.exe"
+& $python -X utf8 .\desktop\test_reader.py
+& $python -X utf8 .\desktop\test_review.py
+```
 
 ## 核心特性
 
@@ -24,16 +65,16 @@
 
 ---
 
-## 安装与使用
+## 其他安装方式
 
-### 方式一：Antigravity 原生侧边栏插件（推荐）
+### Antigravity 原生侧边栏插件
 
 #### Windows (PowerShell)
 
 ```powershell
 git clone https://github.com/YM-XH/latex-reader.git
 cd latex-reader
-powershell -ExecutionPolicy Bypass -File .\install.ps1
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1
 ```
 
 #### macOS / Linux
@@ -53,14 +94,14 @@ bash ./install.sh
 
 ---
 
-### 方式二：Codex / 任意 AI 编辑器（独立无边框侧边窗）
+### 独立窗口 · Windows、macOS 和 Linux
 
 适合在 **Codex Desktop / Codex CLI / Claude Code** 等任意 AI 客户端旁使用，无需折腾宿主沙箱配置：
 
 1. 安装独立虚拟环境：
    ```powershell
    # Windows
-   powershell -ExecutionPolicy Bypass -File .\install.ps1 -Mode Standalone
+   powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1 -Mode Standalone
    ```
    ```bash
    # macOS / Linux
@@ -89,6 +130,8 @@ bash ./install.sh
 
 ```text
 latex-reader/
+├── desktop/                     # ChatGPT / Codex 插件、服务、安装脚本与测试
+├── .agents/plugins/             # Codex 本地插件市场清单
 ├── plugin.json                  # Antigravity 插件元数据
 ├── mcp_config.json              # FastMCP stdio server 模板
 ├── hooks.json                   # Antigravity 生命周期 Hook 模板
