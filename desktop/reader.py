@@ -75,7 +75,7 @@ def reviewed(main,key,stamp):
         pass
     root = diff._baseline_root(DATA,main.parent)
     meta = diff._load_meta(root,main.parent,main)
-    return float(meta.get('reviewMarkedTs') or 0.0) >= float(stamp or 0.0)
+    return diff._meta_review_ts(meta) >= float(stamp or 0.0)
 
 def other_reviews(main):
     items = []
@@ -213,12 +213,39 @@ def initial_state():
     if legacy.is_dir() and legacy.resolve() != DATA.resolve():
         old_db = legacy / 'reviews.sqlite'
         new_db = DATA / 'reviews.sqlite'
-        if old_db.is_file() and not new_db.exists():
-            try:
-                import shutil
-                shutil.copy2(old_db, new_db)
-            except OSError:
-                pass
+        if old_db.is_file():
+            if not new_db.exists():
+                try:
+                    import shutil
+                    shutil.copy2(old_db, new_db)
+                except OSError:
+                    pass
+            else:
+                try:
+                    import sqlite3
+                    src_conn = sqlite3.connect(old_db, timeout=1.5)
+                    try:
+                        rows = src_conn.execute(
+                            'SELECT id,main,path,old,new,stamp FROM changes'
+                        ).fetchall()
+                    finally:
+                        src_conn.close()
+                    if rows:
+                        dst_conn = review.connect(DATA)
+                        try:
+                            with dst_conn:
+                                dst_conn.executemany(
+                                    'INSERT OR IGNORE INTO changes VALUES(?,?,?,?,?,?)',
+                                    rows,
+                                )
+                        finally:
+                            dst_conn.close()
+                except Exception:
+                    pass
+        try:
+            diff.merge_legacy_baselines(legacy, DATA)
+        except Exception:
+            pass
     if not (DATA / 'state.json').exists() and DATA.resolve() != store.DEFAULT_DATA_DIR.resolve():
         last = store.load_app_state(store.DEFAULT_DATA_DIR)
         for p in reversed((last.get('recent') or [])[:10]):

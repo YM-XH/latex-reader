@@ -10,10 +10,12 @@ import os
 from pathlib import Path
 import re
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 import time
 from typing import Any
+import zlib
 
 from latex_parser import collect_paper_tex_files, parse_blocks_with_overrides
 
@@ -64,6 +66,283 @@ _INLINE_LATEX_RE = re.compile(
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+
+
+def _parse_iso_ts(val: Any) -> float:
+    if not isinstance(val, str) or not val.strip():
+        return 0.0
+    try:
+        dt = datetime.fromisoformat(val.strip().replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=datetime.now().astimezone().tzinfo)
+        return dt.timestamp()
+    except Exception:
+        return 0.0
+
+
+def _meta_review_ts(meta: dict[str, Any]) -> float:
+    ts = float(meta.get("reviewMarkedTs") or 0.0)
+    if ts > 0.0:
+        return ts
+    return _parse_iso_ts(meta.get("reviewMarkedAt"))
+
+
+def _meta_edit_ts(meta: dict[str, Any]) -> float:
+    ts = float(meta.get("lastAiEditTs") or 0.0)
+    if ts > 0.0:
+        return ts
+    return _parse_iso_ts(meta.get("lastAiEditAt"))
+
+
+def _is_sqlite_review_acked(root: Path, resolved_main: Path, rid: str, stamp: float) -> bool:
+    digest = hashlib.sha256(
+        json.dumps([str(resolved_main)], ensure_ascii=False).encode("utf-8")
+    ).hexdigest()[:32]
+    ack_path = root / f"ack-{digest}.json"
+    if not ack_path.is_file():
+        return False
+    try:
+        payload = json.loads(ack_path.read_text(encoding="utf-8"))
+        if isinstance(payload, list) and len(payload) == 2:
+            ack_id, ack_ts = payload[0], float(payload[1] or 0.0)
+            if ack_id == rid or ack_ts >= stamp - 1e-3:
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def _copy_dir_replace(src: Path, dst: Path) -> None:
+    if dst.exists():
+        shutil.rmtree(dst, ignore_errors=True)
+    shutil.copytree(src, dst)
+
+
+def merge_legacy_baselines(legacy_dir: Path, data_dir: Path) -> int:
+    """Merge newer per-paper baseline snapshots from a legacy data dir into the shared data dir."""
+    src_base = legacy_dir.expanduser().resolve() / "baselines"
+    dst_base = data_dir.expanduser().resolve() / "baselines"
+    if not src_base.is_dir() or src_base == dst_base:
+        return 0
+    merged = 0
+    for src_root in sorted(src_base.iterdir()):
+        if not src_root.is_dir():
+            continue
+        dst_root = dst_base / src_root.name
+        if not dst_root.exists():
+            try:
+                dst_base.mkdir(parents=True, exist_ok=True)
+                shutil.copytree(src_root, dst_root)
+                merged += 1
+            except OSError:
+                pass
+            continue
+
+        src_meta_path = src_root / "meta.json"
+        dst_meta_path = dst_root / "meta.json"
+        if not src_meta_path.is_file():
+            continue
+        try:
+            src_meta = json.loads(src_meta_path.read_text(encoding="utf-8"))
+            if not isinstance(src_meta, dict):
+                continue
+        except Exception:
+            continue
+        dst_meta: dict[str, Any] = {}
+        if dst_meta_path.is_file():
+            try:
+                loaded = json.loads(dst_meta_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    dst_meta = loaded
+            except Exception:
+                dst_meta = {}
+
+        src_rev_ts = _meta_review_ts(src_meta)
+        dst_rev_ts = _meta_review_ts(dst_meta)
+        src_edit_ts = _meta_edit_ts(src_meta)
+        dst_edit_ts = _meta_edit_ts(dst_meta)
+        newest_rev_ts = max(src_rev_ts, dst_rev_ts)
+        changed = False
+
+        if _dir_has_files(src_root / "review") and (
+            not _dir_has_files(dst_root / "review") or src_rev_ts > dst_rev_ts + 1e-3
+        ):
+            try:
+                _copy_dir_replace(src_root / "review", dst_root / "review")
+                dst_meta["reviewMarkedAt"] = src_meta.get("reviewMarkedAt")
+                dst_meta["reviewMarkedTs"] = src_rev_ts
+                if src_rev_ts > max(dst_edit_ts, src_edit_ts) + 1e-3:
+                    shutil.rmtree(dst_root / "turn", ignore_errors=True)
+                    dst_meta["turnStartedAt"] = None
+                changed = True
+            except OSError:
+                pass
+
+        if src_edit_ts > dst_edit_ts + 1e-3:
+            try:
+                if _dir_has_files(src_root / "turn") and src_edit_ts >= newest_rev_ts - 1e-3:
+                    _copy_dir_replace(src_root / "turn", dst_root / "turn")
+                if _dir_has_files(src_root / "latest"):
+                    _copy_dir_replace(src_root / "latest", dst_root / "latest")
+                dst_meta["lastAiEditTs"] = src_edit_ts
+                dst_meta["lastAiEditAt"] = src_meta.get("lastAiEditAt")
+                if src_meta.get("lastAiTurnId"):
+                    dst_meta["lastAiTurnId"] = src_meta.get("lastAiTurnId")
+                if src_meta.get("turnStartedAt"):
+                    dst_meta["turnStartedAt"] = src_meta.get("turnStartedAt")
+                if src_meta.get("mainTex"):
+                    dst_meta["mainTex"] = src_meta.get("mainTex")
+                if src_meta.get("paperDir"):
+                    dst_meta["paperDir"] = src_meta.get("paperDir")
+                changed = True
+            except OSError:
+                pass
+
+        for ack_file in src_root.glob("ack-*.json"):
+            dst_ack = dst_root / ack_file.name
+            try:
+                src_ack = json.loads(ack_file.read_text(encoding="utf-8"))
+                src_ack_ts = float(src_ack[1] or 0.0) if isinstance(src_ack, list) and len(src_ack) == 2 else 0.0
+                copy_ack = not dst_ack.is_file()
+                if not copy_ack:
+                    dst_ack_val = json.loads(dst_ack.read_text(encoding="utf-8"))
+                    dst_ack_ts = float(dst_ack_val[1] or 0.0) if isinstance(dst_ack_val, list) and len(dst_ack_val) == 2 else 0.0
+                    copy_ack = src_ack_ts > dst_ack_ts + 1e-3
+                if copy_ack:
+                    shutil.copy2(ack_file, dst_ack)
+                    changed = True
+            except Exception:
+                pass
+
+        if changed:
+            if not dst_meta.get("preferredMode") and src_meta.get("preferredMode"):
+                dst_meta["preferredMode"] = src_meta.get("preferredMode")
+            dst_meta["aiRevision"] = max(
+                int(dst_meta.get("aiRevision") or 0),
+                int(src_meta.get("aiRevision") or 0),
+            ) + 1
+            _atomic_write_json(dst_meta_path, dst_meta)
+            merged += 1
+    return merged
+
+
+def _sync_newer_sqlite_review(
+    data_dir: Path,
+    paper_dir: Path,
+    resolved_main: Path,
+    root: Path,
+    meta: dict[str, Any],
+) -> dict[str, Any]:
+    """Self-heal turn/review baselines if shared reviews.sqlite holds a newer Codex turn."""
+    db_path = data_dir.expanduser().resolve() / "reviews.sqlite"
+    if not db_path.is_file():
+        return meta
+    main_str = str(resolved_main)
+    try:
+        conn = sqlite3.connect(db_path, timeout=1.5)
+        try:
+            row = conn.execute(
+                "SELECT id, MAX(stamp) FROM changes WHERE main=? GROUP BY id ORDER BY MAX(stamp) DESC LIMIT 1",
+                (main_str,),
+            ).fetchone()
+            if row is None:
+                row = conn.execute(
+                    "SELECT id, MAX(stamp) FROM changes WHERE lower(main)=lower(?) GROUP BY id ORDER BY MAX(stamp) DESC LIMIT 1",
+                    (main_str,),
+                ).fetchone()
+            if not row or not row[0]:
+                return meta
+            rid = str(row[0])
+            stamp = float(row[1] or 0.0)
+            known_ts = max(_meta_edit_ts(meta), _meta_review_ts(meta))
+            if stamp <= known_ts + 1e-3:
+                return meta
+            if _is_sqlite_review_acked(root, resolved_main, rid, stamp):
+                return meta
+            rows = conn.execute(
+                "SELECT path, old, new FROM changes WHERE id=? AND lower(main)=lower(?)",
+                (rid, main_str),
+            ).fetchall()
+        finally:
+            conn.close()
+    except Exception:
+        return meta
+
+    changes: dict[str, tuple[str, str]] = {}
+    for raw_path, old_blob, new_blob in rows:
+        try:
+            rel = Path(raw_path).resolve().relative_to(paper_dir).as_posix()
+            old_txt = zlib.decompress(old_blob).decode("utf-8", errors="replace")
+            new_txt = zlib.decompress(new_blob).decode("utf-8", errors="replace")
+            changes[rel] = (old_txt, new_txt)
+        except Exception:
+            continue
+    if not changes:
+        return meta
+
+    review_dir = root / "review"
+    turn_dir = root / "turn"
+    latest_dir = root / "latest"
+    all_rels = collect_paper_tex_files(resolved_main)
+
+    has_review = _dir_has_files(review_dir)
+    if not has_review:
+        for rel in all_rels:
+            dst = _safe_snap_file(review_dir, rel)
+            if not dst:
+                continue
+            if rel in changes:
+                _atomic_write_text(dst, changes[rel][0])
+            else:
+                src = (paper_dir / rel).resolve()
+                if src.is_file():
+                    try:
+                        _atomic_write_text(dst, src.read_text(encoding="utf-8", errors="replace"))
+                    except OSError:
+                        pass
+    else:
+        for rel, (old_txt, _) in changes.items():
+            dst = _safe_snap_file(review_dir, rel)
+            if dst and not dst.is_file():
+                _atomic_write_text(dst, old_txt)
+
+    shutil.rmtree(turn_dir, ignore_errors=True)
+    turn_dir.mkdir(parents=True, exist_ok=True)
+    for rel in all_rels:
+        dst = _safe_snap_file(turn_dir, rel)
+        if not dst:
+            continue
+        if rel in changes:
+            _atomic_write_text(dst, changes[rel][0])
+        else:
+            src = (paper_dir / rel).resolve()
+            if src.is_file():
+                try:
+                    _atomic_write_text(dst, src.read_text(encoding="utf-8", errors="replace"))
+                except OSError:
+                    pass
+
+    for rel, (_, new_txt) in changes.items():
+        src = (paper_dir / rel).resolve()
+        lat = _safe_snap_file(latest_dir, rel)
+        if lat and src.is_file():
+            try:
+                if src.read_text(encoding="utf-8", errors="replace") == new_txt:
+                    _atomic_write_text(lat, new_txt)
+            except OSError:
+                pass
+
+    stamp_iso = datetime.fromtimestamp(stamp, timezone.utc).astimezone().isoformat(timespec="seconds")
+    if meta.get("preferredMode") in {"auto", "git", None, ""}:
+        meta["preferredMode"] = "review"
+    meta["mainTex"] = main_str
+    meta["lastAiTurnId"] = rid
+    meta["lastAiEditTs"] = stamp
+    meta["lastAiEditAt"] = stamp_iso
+    meta["turnStartedAt"] = stamp_iso
+    meta["aiRevision"] = int(meta.get("aiRevision") or 0) + 1
+    _atomic_write_json(root / "meta.json", meta)
+    return meta
 
 
 def _atomic_write_text(path: Path, text: str) -> None:
@@ -769,6 +1048,7 @@ def annotate_paper_diff(
     paper_dir = resolved_main.parent.resolve()
     root = _baseline_root(data_dir, paper_dir)
     meta = _load_meta(root, paper_dir, resolved_main)
+    meta = _sync_newer_sqlite_review(data_dir, paper_dir, resolved_main, root, meta)
 
     available: list[str] = []
     if _dir_has_files(root / "review"):

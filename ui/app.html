@@ -194,12 +194,28 @@
     .paper-sheet.diff-off .blk.has-comment.is-changed { border-left-color: var(--lr-accent); background: color-mix(in srgb, var(--lr-accent) 10%, transparent); }
     .paper-sheet.diff-off .chg-badge { display: none; }
     .blk.flash, .flash { box-shadow: inset 0 0 0 2px var(--lr-accent); border-radius: 6px; }
+    .blk:hover, .blk:focus-within {
+      content-visibility: visible;
+      z-index: 12;
+    }
     .blk-actions {
-      position: absolute; top: 4px; right: 6px; display: none; gap: 4px;
+      position: absolute; bottom: calc(100% + 2px); right: 4px; display: none; gap: 4px;
+      align-items: center;
       background: var(--lr-bg-2); border: 1px solid var(--lr-border);
-      border-radius: 5px; padding: 2px 4px; z-index: 5;
+      border-radius: 6px; padding: 2px 5px; z-index: 20;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
+    }
+    .blk-actions::after {
+      content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 8px;
+    }
+    .blk.actions-below .blk-actions {
+      bottom: auto; top: calc(100% + 2px);
+    }
+    .blk.actions-below .blk-actions::after {
+      top: auto; bottom: 100%;
     }
     .blk:hover .blk-actions, .blk:focus-within .blk-actions { display: inline-flex; }
+    body.lr-selecting .blk-actions { display: none !important; }
     .line-tag {
       font-family: ui-monospace, Consolas, monospace; font-size: 11px;
       color: var(--lr-text-2); cursor: pointer; border: none; background: transparent; padding: 1px 4px;
@@ -688,7 +704,7 @@ function formatTextSegment(rawSeg) {
   s = s.replace(/\\%/g, '%').replace(/\\_/g, '_').replace(/\\&amp;/g, '&amp;').replace(/\\#/g, '#').replace(/\\\$/g, '$');
   s = s.replace(/~/g, '&nbsp;').replace(/---/g, '—').replace(/--/g, '–');
   s = s.replace(/\\qquad\b/g, '&emsp;&emsp;').replace(/\\quad\b/g, '&emsp;');
-  s = s.replace(/\\par\b\s*/g, '<br/>');
+  s = s.replace(/\\(?:par|newline)\b(?:\{\})?\s*|\\linebreak\b(?:\[[^\]]*\])?\s*/g, '<br/>');
 
   // Citations
   s = s.replace(/\\citeauthor\*?(?:\[[^\]]*\])*\{([^}]+)\}/g, (_, k) => formatCiteKeys(k, 'author'));
@@ -2091,30 +2107,101 @@ el('commentsList').addEventListener('click', async (e) => {
   }
 });
 
-// Selection floating popover
+// Keep floating block toolbar outside block text (flip below when near viewport top)
+let isPointerDownInReader = false;
 let pendingSel = null;
+el('paperSheet').addEventListener('mouseover', (e) => {
+  if (isPointerDownInReader && e.buttons === 0) {
+    isPointerDownInReader = false;
+    if (el('selPopover').style.display !== 'block') {
+      document.body.classList.remove('lr-selecting');
+    }
+  }
+  const blkEl = e.target && e.target.closest ? e.target.closest('.blk') : null;
+  if (!blkEl) return;
+  const paneTop = el('readerPane').getBoundingClientRect().top;
+  const blkTop = blkEl.getBoundingClientRect().top;
+  blkEl.classList.toggle('actions-below', blkTop - paneTop < 38);
+}, { passive: true });
+
+// Hide floating block toolbar while selecting text so it never interferes with selection
+function hideSelectionPopover() {
+  el('selPopover').style.display = 'none';
+  pendingSel = null;
+  if (!isPointerDownInReader) {
+    document.body.classList.remove('lr-selecting');
+  }
+}
+
+function endReaderPointer() {
+  if (!isPointerDownInReader) return;
+  isPointerDownInReader = false;
+  if (el('selPopover').style.display !== 'block') {
+    document.body.classList.remove('lr-selecting');
+  }
+}
+
+function clearSelectionStateIfEmpty() {
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed || !sel.toString().trim()) {
+    hideSelectionPopover();
+    return true;
+  }
+  return false;
+}
+
+el('readerPane').addEventListener('mousedown', (e) => {
+  if (e.target && e.target.closest && e.target.closest('.blk-actions')) return;
+  isPointerDownInReader = true;
+  el('selPopover').style.display = 'none';
+  pendingSel = null;
+  document.body.classList.add('lr-selecting');
+});
+
+document.addEventListener('mousedown', (e) => {
+  const t = e.target;
+  if (t && t.closest && (t.closest('#selPopover') || t.closest('#readerPane'))) return;
+  hideSelectionPopover();
+});
+
+window.addEventListener('mouseup', endReaderPointer);
+window.addEventListener('dragend', endReaderPointer);
+window.addEventListener('blur', endReaderPointer);
+
+document.addEventListener('selectionchange', () => {
+  if (isPointerDownInReader) return;
+  clearSelectionStateIfEmpty();
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    isPointerDownInReader = false;
+    hideSelectionPopover();
+  }
+});
+
+el('readerPane').addEventListener('scroll', () => {
+  if (el('selPopover').style.display === 'block') hideSelectionPopover();
+}, { passive: true });
+
+// Selection floating popover
 el('readerPane').addEventListener('mouseup', () => {
+  isPointerDownInReader = false;
+  if (clearSelectionStateIfEmpty()) return;
   const sel = window.getSelection();
   const pop = el('selPopover');
-  if (!sel || sel.isCollapsed) {
-    pop.style.display = 'none';
-    pendingSel = null;
-    return;
-  }
   const text = sel.toString().trim();
-  if (!text) {
-    pop.style.display = 'none';
-    pendingSel = null;
-    return;
-  }
   const anchorNode = sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement);
   const blkEl = anchorNode && anchorNode.closest ? anchorNode.closest('.blk') : null;
   if (!blkEl) {
-    pop.style.display = 'none';
+    hideSelectionPopover();
     return;
   }
   const blk = findBlockById(blkEl.dataset.bid);
-  if (!blk) return;
+  if (!blk) {
+    hideSelectionPopover();
+    return;
+  }
   const rect = sel.getRangeAt(0).getBoundingClientRect();
   pendingSel = {
     blockId: blk.id, file: blk.file, lineStart: blk.lineStart, lineEnd: blk.lineEnd,
@@ -2127,6 +2214,7 @@ el('readerPane').addEventListener('mouseup', () => {
 
 el('selPopover').onclick = () => {
   if (!pendingSel) return;
+  document.body.classList.remove('lr-selecting');
   const prevBid = state.activeComposer && state.activeComposer.blockId;
   state.activeComposer = pendingSel;
   el('selPopover').style.display = 'none';
