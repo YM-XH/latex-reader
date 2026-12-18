@@ -1,6 +1,6 @@
 {
   "name": "latex-reader",
   "displayName": "LaTeX Reader",
-  "version": "1.4.4",
+  "version": "1.4.5",
   "description": "Antigravity native vector KaTeX LaTeX reader and line-anchored review comment panel (zero PDF lag/blur)."
 }
