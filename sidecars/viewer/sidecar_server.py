@@ -153,7 +153,7 @@ def _dispatch_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
             return {"ok": False, "error": f"File not found: {main_tex}"}
         mark_reviewed(DEFAULT_DATA_DIR, main_tex)
         parsed = parse_latex_paper(main_tex)
-        annotate_paper_diff(DEFAULT_DATA_DIR, main_tex, parsed, requested_mode="review")
+        annotate_paper_diff(DEFAULT_DATA_DIR, main_tex, parsed)
         comments = list_comments(main_tex.parent)
         recent = load_app_state(DEFAULT_DATA_DIR).get("recent", [])
         return {

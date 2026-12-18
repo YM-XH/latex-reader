@@ -333,8 +333,7 @@ def _sync_newer_sqlite_review(
                 pass
 
     stamp_iso = datetime.fromtimestamp(stamp, timezone.utc).astimezone().isoformat(timespec="seconds")
-    if meta.get("preferredMode") in {"auto", "git", None, ""}:
-        meta["preferredMode"] = "review"
+    meta["preferredMode"] = "auto"
     meta["mainTex"] = main_str
     meta["lastAiTurnId"] = rid
     meta["lastAiEditTs"] = stamp
@@ -645,8 +644,8 @@ def record_ai_edit(
             if t_file and not t_file.is_file():
                 _atomic_write_text(t_file, pre_text)
 
-        if meta.get("preferredMode") in {"auto", "git", None, ""}:
-            meta["preferredMode"] = "review"
+        if new_turn or meta.get("preferredMode") in {"auto", "git", None, ""}:
+            meta["preferredMode"] = "auto"
 
     if latest_file:
         _atomic_write_text(latest_file, new_text)
@@ -687,7 +686,7 @@ def mark_reviewed(data_dir: Path, main_tex: Path) -> dict[str, Any]:
             _atomic_write_text(lat_dst, text)
 
     meta = _load_meta(root, paper_dir, resolved_main)
-    meta["preferredMode"] = "review"
+    meta["preferredMode"] = "auto"
     meta["reviewMarkedAt"] = _now_iso()
     meta["reviewMarkedTs"] = time.time()
     meta["turnStartedAt"] = None
@@ -1051,10 +1050,10 @@ def annotate_paper_diff(
     meta = _sync_newer_sqlite_review(data_dir, paper_dir, resolved_main, root, meta)
 
     available: list[str] = []
-    if _dir_has_files(root / "review"):
-        available.append("review")
     if _dir_has_files(root / "turn"):
         available.append("turn")
+    if _dir_has_files(root / "review"):
+        available.append("review")
     if manual_git and requested_mode != "git":
         if _git_exe() and any((p / ".git").exists() for p in (paper_dir, *paper_dir.parents)):
             if not available:
@@ -1064,6 +1063,8 @@ def annotate_paper_diff(
         available.append("git")
 
     def _pick_auto() -> str:
+        if "turn" in available:
+            return "turn"
         if "review" in available:
             return "review"
         if "git" in available and not manual_git:

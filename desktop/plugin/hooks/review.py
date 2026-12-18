@@ -153,8 +153,8 @@ def sync_shared_baseline(data, main, key, changes, stamp):
             if lat:
                 _atomic_write_text(lat, new_txt)
 
-        if meta.get('preferredMode') in {'auto', 'git', None, ''}:
-            meta['preferredMode'] = 'review'
+        if new_turn or meta.get('preferredMode') in {'auto', 'git', None, ''}:
+            meta['preferredMode'] = 'auto'
         meta['mainTex'] = str(resolved_main)
         meta['lastAiTurnId'] = key
         meta['lastAiEditTs'] = float(stamp)
