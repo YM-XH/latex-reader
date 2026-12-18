@@ -6,9 +6,11 @@
 
 ## ChatGPT / Codex 桌面插件 · Windows
 
-1. 下载 [发布版本](https://github.com/YM-XH/latex-reader/releases) 的 Source code (zip)，完整解压到可写的固定目录，或使用 `git clone https://github.com/YM-XH/latex-reader.git`。
-2. 安装 Python 3.10 或更高版本，启动支持本地插件的 ChatGPT 或 Codex 桌面端。也可以使用已加入 PATH 的 Codex CLI 进行注册。
-3. 在解压目录双击 **Register-ChatGPT.cmd**。首次安装需要联网获取 Python 依赖。看到 `installed and verified` 后，完全退出并重启客户端。
+1. **无需提前安装 Python**，任选以下一种获取方式并完整解压到可写的固定目录：
+   - **最省心（离线免装依赖）**：在 [发布版本](https://github.com/YM-XH/latex-reader/releases) 下载 `latex-reader-*-win-x64-portable.zip`（内置官方签名的便携 Python 3.12 与全部依赖）。
+   - **源码方式**：下载 Source code (zip) 或执行 `git clone https://github.com/YM-XH/latex-reader.git`。若电脑未安装 Python 3.10+，安装脚本会自动下载单文件便携 `uv` 与独立版 Python 3.12 到 `~/.local/share/latex-reader/`（不修改系统 PATH，无需管理员权限）。
+2. 启动支持本地插件的 ChatGPT 或 Codex 桌面端（或使用已加入 PATH 的 Codex CLI）。
+3. 在解压目录双击 **Register-ChatGPT.cmd**。看到 `installed and verified` 后，完全退出并重启客户端。
 4. 在设置的 Hooks 页面核对 LaTeX Reader 的 PreToolUse 和 PostToolUse。需要自动记录编辑时启用这两个钩子。插件也支持通过显式快照审阅修改。
 
 也可以在仓库根目录的 PowerShell 或 CMD 中运行以下命令。
@@ -60,8 +62,10 @@ $python = "$HOME\.local\share\latex-reader\.venv\Scripts\python.exe"
 
 ## 环境要求
 
-- **Python 3.10+**（或 [`uv`](https://docs.astral.sh/uv/)）
-- 仅 2 个核心运行时依赖：`mcp`、`pymupdf`（仅在需要重新打包前端 `ui/app.html` 时额外需要 `httpx`；仓库已自带预打包离线单文件 `ui/app.html`，开箱即用，**无需安装 Node.js 或 TeX 发行版**）
+- **无需提前安装 Python、Node.js 或 TeX 发行版**：
+  - 使用 Release 便携包（`*-win-x64-portable.zip`）时，已内置官方便携 Python 3.12 与全部依赖，**完全离线可用**；
+  - 使用源码安装时，若本机已有 Python 3.10+ 或 `uv` 会直接复用；若两者皆无，`install.ps1` / `install.sh` 会自动下载便携 `uv` 与独立版 Python 3.12 到 `~/.local/share/latex-reader/`（零系统污染）。
+- 仅 2 个核心运行时依赖：`mcp`、`pymupdf`（仅重新打包前端 `ui/app.html` 时额外需要 `httpx`；仓库已自带预打包离线单文件 `ui/app.html`）。
 
 ---
 
@@ -160,13 +164,17 @@ latex-reader/
 
 ---
 
-## 开发者重新构建前端 UI
+## 开发者构建与打包
 
-如果你修改了 `ui/app_template.html`，运行以下命令即可重新将 KaTeX 0.16.22 资源内联打包生成 `ui/app.html`：
-
-```bash
-python -X utf8 server/build_ui.py
-```
+- **重新构建前端离线页**：修改 `ui/app_template.html` 后，运行：
+  ```bash
+  python -X utf8 server/build_ui.py
+  ```
+- **本地构建 Windows 离线便携包**：在 Windows PowerShell 中运行以下命令，会在 `dist/` 生成免 Python 便携压缩包与 SHA256 校验文件，并在零 Python 隔离环境中跑完回归测试：
+  ```powershell
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_portable_release.ps1 -RunTests
+  ```
+- 推送 `v*` 标签（或手动触发 `.github/workflows/release-portable.yml`）时，GitHub Actions 会自动构建并将便携包上传到对应 Release。
 
 ---
 

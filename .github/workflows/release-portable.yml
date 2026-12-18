@@ -1,0 +1,67 @@
+name: Build Portable Windows Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build for (optional; defaults to current ref)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-win-x64-portable:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version label
+        id: ver
+        shell: pwsh
+        run: |
+          $tag = "${{ inputs.tag }}"
+          if (-not $tag -and "${{ github.ref_type }}" -eq "tag") {
+            $tag = "${{ github.ref_name }}"
+          }
+          if (-not $tag) {
+            $meta = Get-Content -LiteralPath "desktop/plugin/.codex-plugin/plugin.json" -Raw | ConvertFrom-Json
+            $tag = "v" + $meta.version
+          }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+
+      - name: Build and test portable Windows x64 bundle
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_portable_release.ps1 `
+            -Version "${{ steps.ver.outputs.tag }}" `
+            -Arch amd64 `
+            -RunTests
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: latex-reader-${{ steps.ver.outputs.tag }}-win-x64-portable
+          path: |
+            dist/*.zip
+            dist/*.sha256
+
+      - name: Attach portable bundle to GitHub Release
+        if: github.ref_type == 'tag' || inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.ver.outputs.tag }}"
+          $files = Get-ChildItem -Path dist -File | Select-Object -ExpandProperty FullName
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $files --clobber
+          } else {
+            gh release create $tag $files --title "LaTeX Reader $tag" --generate-notes
+          }

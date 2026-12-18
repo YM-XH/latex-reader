@@ -72,11 +72,18 @@ def _resolve_target_tex(tex_path: str | None) -> Path | None:
 def set_active_latex_paper(tex_path: str) -> CallToolResult:
     try:
         resolved = resolve_main_tex(tex_path.strip())
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, ValueError) as exc:
         return _result(str(exc), {"ok": False, "error": str(exc)}, is_error=True)
 
     save_app_state(DATA_DIR, str(resolved))
-    open_count = len(list_comments(resolved.parent, status="open"))
+    try:
+        open_count = len(list_comments(resolved.parent, status="open"))
+    except ValueError as exc:
+        return _result(
+            f"Active LaTeX paper set to {resolved}, but failed to read comments: {exc}",
+            {"ok": False, "texPath": str(resolved), "error": str(exc)},
+            is_error=True,
+        )
     return _result(
         f"Active LaTeX paper set to {resolved} ({open_count} open comments).",
         {"ok": True, "texPath": str(resolved), "openComments": open_count},
@@ -93,14 +100,17 @@ def set_active_latex_paper(tex_path: str) -> CallToolResult:
 def read_latex_comments(tex_path: str | None = None, status: str = "open") -> CallToolResult:
     try:
         resolved = _resolve_target_tex(tex_path)
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, ValueError) as exc:
         return _result(str(exc), {"ok": False, "error": str(exc)}, is_error=True)
 
     if resolved is None:
         return _result("No active LaTeX paper found.", {"ok": False, "error": "no active paper"}, is_error=True)
 
     paper_dir = resolved.parent
-    comments = list_comments(paper_dir, status=status if status in {"open", "resolved"} else None)
+    try:
+        comments = list_comments(paper_dir, status=status if status in {"open", "resolved"} else None)
+    except ValueError as exc:
+        return _result(str(exc), {"ok": False, "error": str(exc)}, is_error=True)
     enriched: list[dict[str, Any]] = []
     for c in comments:
         src_file = (paper_dir / c["file"]).resolve()
@@ -141,7 +151,7 @@ def reply_latex_comment(
             f"Replied to {comment_id} (status={updated['status']}).",
             {"ok": True, "comment": updated},
         )
-    except (FileNotFoundError, KeyError) as exc:
+    except (FileNotFoundError, KeyError, ValueError) as exc:
         return _result(str(exc), {"ok": False, "error": str(exc)}, is_error=True)
 
 

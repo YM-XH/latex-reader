@@ -8,6 +8,8 @@ venv/
 
 # Build & local caches
 .build_cache/
+dist/
+portable/
 *.tmp
 
 # Review comments & local runtime state
