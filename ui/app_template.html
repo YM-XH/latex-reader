@@ -600,14 +600,33 @@ function escapeHtml(str) {
 }
 
 const katexCache = new Map();
+function resolveMathRefs(tex) {
+  if (!tex || (!tex.includes('\\eqref') && !tex.includes('\\ref'))) return tex;
+  const labels = (state.paper && state.paper.labels) || {};
+  let s = tex.replace(/\\eqref\*?\{([^}]+)\}/g, (_, rawK) => {
+    const k = rawK.trim();
+    const val = labels[k];
+    if (!val) return `\\text{(${k})}`;
+    const disp = val.startsWith('(') && val.endsWith(')') ? val : `(${val})`;
+    return `\\text{${disp}}`;
+  });
+  s = s.replace(/\\ref\*?\{([^}]+)\}/g, (_, rawK) => {
+    const k = rawK.trim();
+    const val = labels[k];
+    return `\\text{${val || k}}`;
+  });
+  return s;
+}
+
 function renderKatex(tex, displayMode) {
-  const key = `${displayMode ? 'D' : 'I'}:${tex}`;
+  const resolvedTex = resolveMathRefs(tex);
+  const key = `${displayMode ? 'D' : 'I'}:${resolvedTex}`;
   const cached = katexCache.get(key);
   if (cached !== undefined) return cached;
   const macros = (state.paper && state.paper.macros) || {};
   let html;
   try {
-    html = window.katex.renderToString(tex, {
+    html = window.katex.renderToString(resolvedTex, {
       displayMode,
       output: 'html',
       macros: { ...macros },
@@ -616,7 +635,7 @@ function renderKatex(tex, displayMode) {
       trust: false,
     });
   } catch {
-    html = `<code>${escapeHtml(tex)}</code>`;
+    html = `<code>${escapeHtml(resolvedTex)}</code>`;
   }
   if (katexCache.size > 4000) katexCache.clear();
   katexCache.set(key, html);
@@ -696,14 +715,125 @@ function formatRefChip(labelKey, displayText) {
   return `<span class="ref-chip">${displayText}</span>`;
 }
 
+function formatTypedRef(cmd, rawKeys) {
+  const labels = (state.paper && state.paper.labels) || {};
+  const labelTypes = (state.paper && state.paper.labelTypes) || {};
+  const isCjk = Boolean(state.paper && state.paper.isCjk);
+  const cap = cmd === 'Cref' || cmd === 'autoref';
+  const keys = rawKeys.split(',').map((x) => x.trim()).filter(Boolean);
+  if (!keys.length) return '';
+
+  const enNames = {
+    equation: cap ? 'Eq.' : 'eq.',
+    figure: cap ? 'Figure' : 'fig.',
+    table: cap ? 'Table' : 'table',
+    algorithm: cap ? 'Algorithm' : 'algorithm',
+    chapter: cap ? 'Chapter' : 'chapter',
+    section: cap ? 'Section' : 'section',
+    subsection: cap ? 'Section' : 'section',
+    subsubsection: cap ? 'Section' : 'section',
+    appendix: cap ? 'Appendix' : 'appendix',
+    theorem: cap ? 'Theorem' : 'theorem',
+    lemma: cap ? 'Lemma' : 'lemma',
+    proposition: cap ? 'Proposition' : 'proposition',
+    corollary: cap ? 'Corollary' : 'corollary',
+    definition: cap ? 'Definition' : 'definition',
+    assumption: cap ? 'Assumption' : 'assumption',
+    remark: cap ? 'Remark' : 'remark',
+    example: cap ? 'Example' : 'example',
+    claim: cap ? 'Claim' : 'claim',
+    fact: cap ? 'Fact' : 'fact',
+    conjecture: cap ? 'Conjecture' : 'conjecture',
+    observation: cap ? 'Observation' : 'observation',
+    property: cap ? 'Property' : 'property',
+    problem: cap ? 'Problem' : 'problem',
+    item: cap ? 'Item' : 'item',
+  };
+  const zhNames = {
+    equation: '式',
+    figure: '图',
+    table: '表',
+    algorithm: '算法',
+    chapter: '第',
+    section: '第',
+    subsection: '第',
+    subsubsection: '第',
+    appendix: '附录',
+    theorem: '定理',
+    lemma: '引理',
+    proposition: '命题',
+    corollary: '推论',
+    definition: '定义',
+    assumption: '假设',
+    remark: '注',
+    example: '例',
+    claim: '断言',
+    fact: '事实',
+    conjecture: '猜想',
+    observation: '观察',
+    property: '性质',
+    problem: '问题',
+    item: '条目',
+  };
+
+  let prevType = '';
+  return keys.map((k, idx) => {
+    const val = labels[k];
+    const rtype = (labelTypes[k] || '').toLowerCase();
+    if (!val) return formatRefChip(k, escapeHtml(k));
+    const eqVal = (val.startsWith('(') && val.endsWith(')')) ? val : `(${val})`;
+    let disp = rtype === 'equation' ? eqVal : val;
+    if (rtype && (idx === 0 || rtype !== prevType)) {
+      if (isCjk) {
+        if (rtype === 'chapter') disp = `第 ${val} 章`;
+        else if (rtype === 'section' || rtype === 'subsection' || rtype === 'subsubsection') disp = `第 ${val} 节`;
+        else if (zhNames[rtype]) disp = `${zhNames[rtype]} ${disp}`;
+      } else if (enNames[rtype]) {
+        disp = `${enNames[rtype]} ${disp}`;
+      }
+    }
+    prevType = rtype;
+    return formatRefChip(k, escapeHtml(disp));
+  }).join(', ');
+}
+
+function stripTextColorCmd(str) {
+  const re = /\\textcolor(?:\[[^\]]*\])?\s*\{/g;
+  let out = '';
+  let pos = 0;
+  while (pos < str.length) {
+    re.lastIndex = pos;
+    const m = re.exec(str);
+    if (!m) { out += str.slice(pos); break; }
+    out += str.slice(pos, m.index);
+    const cEnd = findBalancedBraceEnd(str, m.index + m[0].length - 1);
+    if (cEnd === -1) { out += m[0]; pos = m.index + m[0].length; continue; }
+    let bodyStart = cEnd + 1;
+    while (bodyStart < str.length && /\s/.test(str[bodyStart])) bodyStart++;
+    if (str[bodyStart] === '{') {
+      const bEnd = findBalancedBraceEnd(str, bodyStart);
+      if (bEnd !== -1) {
+        out += str.slice(bodyStart + 1, bEnd);
+        pos = bEnd + 1;
+        continue;
+      }
+    }
+    pos = cEnd + 1;
+  }
+  return out;
+}
+
 function formatTextSegment(rawSeg) {
   const labels = (state.paper && state.paper.labels) || {};
+  const labelPages = (state.paper && state.paper.labelPages) || {};
+  const labelNames = (state.paper && state.paper.labelNames) || {};
   let s = escapeHtml(rawSeg);
 
   s = s.replace(/\\%/g, '%').replace(/\\_/g, '_').replace(/\\&amp;/g, '&amp;').replace(/\\#/g, '#').replace(/\\\$/g, '$');
   s = s.replace(/~/g, '&nbsp;').replace(/---/g, '—').replace(/--/g, '–');
   s = s.replace(/\\qquad\b/g, '&emsp;&emsp;').replace(/\\quad\b/g, '&emsp;');
   s = s.replace(/\\(?:par|newline)\b(?:\{\})?\s*|\\linebreak\b(?:\[[^\]]*\])?\s*/g, '<br/>');
+  s = s.replace(/\\label\{[^}]*\}/g, '');
 
   // Citations
   s = s.replace(/\\citeauthor\*?(?:\[[^\]]*\])*\{([^}]+)\}/g, (_, k) => formatCiteKeys(k, 'author'));
@@ -711,27 +841,50 @@ function formatTextSegment(rawSeg) {
   s = s.replace(/\\(?:citet|textcite)\*?(?:\[[^\]]*\])*\{([^}]+)\}/g, (_, k) => formatCiteKeys(k, 'text'));
   s = s.replace(/\\(?:cite|citep|autocite|parencite)\*?(?:\[[^\]]*\])*\{([^}]+)\}/g, (_, k) => formatCiteKeys(k, 'paren'));
 
-  // References (handle nested braces inside \hyperref[label]{...})
-  s = replaceBalancedCmd(s, 'hyperref', (inner, optLabel) => formatRefChip(optLabel, inner));
-  s = s.replace(/\\eqref\{([^}]+)\}/g, (_, k) => {
+  // References (handle nested braces inside \hyperref[label]{...}, starred variants, and multi-key \cref)
+  s = replaceBalancedCmd(s, 'hyperref', (inner, optLabel) => formatRefChip(optLabel.trim(), inner));
+  s = s.replace(/\\eqref\*?\{([^}]+)\}/g, (_, rawK) => {
+    const k = rawK.trim();
     const val = labels[k];
-    const disp = val ? (val.includes('(') ? val : `(${val})`) : `(${k})`;
+    const disp = val ? ((val.startsWith('(') && val.endsWith(')')) ? val : `(${val})`) : `(${k})`;
     return formatRefChip(k, escapeHtml(disp));
   });
-  s = s.replace(/\\(?:ref|autoref|cref|Cref)\{([^}]+)\}/g, (_, k) => formatRefChip(k, escapeHtml(labels[k] || k)));
+  s = s.replace(/\\ref\*?\{([^}]+)\}/g, (_, rawK) => {
+    const k = rawK.trim();
+    return formatRefChip(k, escapeHtml(labels[k] || k));
+  });
+  s = s.replace(/\\pageref\*?\{([^}]+)\}/g, (_, rawK) => {
+    const k = rawK.trim();
+    return formatRefChip(k, escapeHtml(labelPages[k] || '?'));
+  });
+  s = s.replace(/\\nameref\*?\{([^}]+)\}/g, (_, rawK) => {
+    const k = rawK.trim();
+    return formatRefChip(k, escapeHtml(labelNames[k] || labels[k] || k));
+  });
+  s = s.replace(/\\(autoref|cref|Cref)\*?\{([^}]+)\}/g, (_, cmd, rawKeys) => formatTypedRef(cmd, rawKeys));
 
   // Nested formatting commands using balanced braces
   for (let pass = 0; pass < 3; pass++) {
+    s = stripTextColorCmd(s);
     s = replaceBalancedCmd(s, 'textbf', (inner) => `<strong>${inner}</strong>`);
     s = replaceBalancedCmd(s, 'emph', (inner) => `<em>${inner}</em>`);
     s = replaceBalancedCmd(s, 'textit', (inner) => `<em>${inner}</em>`);
     s = replaceBalancedCmd(s, 'texttt', (inner) => `<code>${inner}</code>`);
     s = replaceBalancedCmd(s, 'underline', (inner) => `<u>${inner}</u>`);
+    s = replaceBalancedCmd(s, 'textsc', (inner) => `<span style="font-variant:small-caps;">${inner}</span>`);
+    s = replaceBalancedCmd(s, 'textrm', (inner) => inner);
+    s = replaceBalancedCmd(s, 'textsf', (inner) => inner);
+    s = replaceBalancedCmd(s, 'textup', (inner) => inner);
+    s = replaceBalancedCmd(s, 'textnormal', (inner) => inner);
+    s = replaceBalancedCmd(s, 'textmd', (inner) => inner);
+    s = replaceBalancedCmd(s, 'text', (inner) => inner);
+    s = replaceBalancedCmd(s, 'mbox', (inner) => inner);
+    s = replaceBalancedCmd(s, 'hbox', (inner) => inner);
     s = replaceBalancedCmd(s, 'footnote', (inner) => `<span class="cite-chip">注: ${inner}</span>`);
   }
 
   // Residual formatting switches
-  s = s.replace(/\\(?:zihao|linespread)\{[^}]*\}/g, '');
+  s = s.replace(/\\(?:zihao|linespread|color)(?:\[[^\]]*\])?\{[^}]*\}/g, '');
   s = s.replace(/\\(?:noindent|centering|selectfont|bfseries|mdseries|ynhei|ynsong|ynarial|ynli|ynxin|normalsize|small|large|Large|footnotesize|scriptsize|tiny)\b\s*/g, '');
   s = s.replace(/\n/g, '<br/>');
   return s;
@@ -752,6 +905,18 @@ function renderInlineLatex(text) {
       if (end !== -1) {
         const idx = mathHtml.length;
         mathHtml.push(renderKatex(text.slice(i + 2, end), false));
+        tokenized += `\uE000M${idx}\uE001`;
+        i = end + 2;
+        textStart = i;
+        continue;
+      }
+    }
+    if (text[i] === '\\' && text[i + 1] === '[') {
+      if (i > textStart) tokenized += text.slice(textStart, i);
+      const end = text.indexOf('\\]', i + 2);
+      if (end !== -1) {
+        const idx = mathHtml.length;
+        mathHtml.push(renderKatex(text.slice(i + 2, end), true));
         tokenized += `\uE000M${idx}\uE001`;
         i = end + 2;
         textStart = i;

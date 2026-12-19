@@ -53,9 +53,10 @@ def _git_output(args: list[str], timeout: float) -> str | None:
 
 _INLINE_LATEX_RE = re.compile(
     r"\$\$.*?\$\$"
+    r"|\\\[.*?\\\]"
     r"|\\\(.*?\\\)"
     r"|(?<!\\)\$.*?(?<!\\)\$"
-    r"|\\(?:citeauthor|citeyear|citet|textcite|cite|citep|autocite|parencite|hyperref|eqref|ref|autoref|cref|Cref|textbf|emph|textit|texttt|underline|footnote)\*?(?:\[[^\]]*\])*\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}"
+    r"|\\(?:citeauthor|citeyear|citet|textcite|cite|citep|autocite|parencite|hyperref|eqref|ref|autoref|cref|Cref|pageref|nameref|textbf|emph|textit|texttt|underline|footnote)\*?(?:\[[^\]]*\])*\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}"
     r"|\\."
     r"|[A-Za-z0-9_.-]+"
     r"|\s+"

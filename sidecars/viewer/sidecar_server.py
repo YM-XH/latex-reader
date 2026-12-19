@@ -43,33 +43,110 @@ from diff_tracker import (  # noqa: E402
     mark_reviewed,
     sync_latest_snapshots,
 )
-from latex_parser import parse_latex_paper, resolve_main_tex  # noqa: E402
+from latex_parser import (  # noqa: E402
+    collect_paper_graphics_info,
+    parse_latex_paper,
+    resolve_main_tex,
+)
 
 _HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{3,8}$")
 
 _FIG_BYTES_CACHE: dict[str, tuple[float, int, str, bytes]] = {}
 _PYMUPDF_LOCK = threading.Lock()
 _MAX_FIG_CACHE = 64
+_SUPPORTED_FIG_EXTS = (".pdf", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg")
+
+
+def _try_resolve_in_root(
+    root: Path,
+    rel: str,
+    exts: list[str],
+    enforce_inside: bool = True,
+) -> Path | None:
+    try:
+        base = root.resolve()
+        cand = (base / rel).resolve()
+    except OSError:
+        return None
+    if str(cand).startswith("\\\\"):
+        return None
+    if enforce_inside:
+        try:
+            if not cand.is_relative_to(base):
+                return None
+        except ValueError:
+            return None
+    if cand.is_file():
+        return cand
+    for ext in exts:
+        try:
+            alt = cand.with_name(cand.name + ext).resolve()
+            if str(alt).startswith("\\\\"):
+                continue
+            if enforce_inside and not alt.is_relative_to(base):
+                continue
+            if alt.is_file():
+                return alt
+        except (OSError, ValueError):
+            continue
+    return None
 
 
 def _resolve_figure_path(tex_path: str, rel_path: str) -> Path | None:
+    raw = rel_path.strip()
+    if not raw or "\x00" in raw or raw.startswith("\\\\") or raw.startswith("//"):
+        return None
+    cleaned = raw.replace("{", "").replace("}", "").replace('"', "").strip().replace("\\", "/")
+    if not cleaned or cleaned.startswith("//"):
+        return None
+
     main_tex = resolve_main_tex(tex_path)
     paper_dir = main_tex.parent.resolve()
-    cand = (paper_dir / rel_path.strip()).resolve()
-    try:
-        if not cand.is_relative_to(paper_dir):
-            return None
-    except ValueError:
-        return None
-    if cand.is_file():
-        return cand
-    for ext in (".pdf", ".png", ".jpg", ".jpeg", ".webp"):
-        alt = cand.with_suffix(ext).resolve()
-        try:
-            if alt.is_relative_to(paper_dir) and alt.is_file():
-                return alt
-        except ValueError:
+    graphics_paths, graphics_exts, declared_images, subfile_dirs = collect_paper_graphics_info(main_tex)
+
+    exts: list[str] = []
+    for e in (*graphics_exts, *_SUPPORTED_FIG_EXTS):
+        el = e.lower()
+        if el in _SUPPORTED_FIG_EXTS and el not in exts:
+            exts.append(el)
+
+    # 1. Standard paper_dir lookup
+    hit = _try_resolve_in_root(paper_dir, cleaned, exts, enforce_inside=True)
+    if hit is not None:
+        return hit
+
+    # 2. Declared \graphicspath / \svgpath roots (supports relative subdirs & ../figures/)
+    for gp in graphics_paths:
+        if not gp or "\x00" in gp or gp.startswith("\\\\") or gp.startswith("//"):
             continue
+        try:
+            gp_root = (paper_dir / gp).resolve()
+        except OSError:
+            continue
+        if str(gp_root).startswith("\\\\") or not gp_root.is_dir():
+            continue
+        hit = _try_resolve_in_root(gp_root, cleaned, exts, enforce_inside=True)
+        if hit is not None:
+            return hit
+
+    # 3. Subdirectories of \input'd .tex files (strictly inside paper_dir)
+    for sd in subfile_dirs:
+        try:
+            sub_root = (paper_dir / sd).resolve()
+            if not sub_root.is_relative_to(paper_dir) or not sub_root.is_dir():
+                continue
+        except (OSError, ValueError):
+            continue
+        hit = _try_resolve_in_root(sub_root, cleaned, exts, enforce_inside=True)
+        if hit is not None:
+            return hit
+
+    # 4. Direct relative-parent path ONLY if literally declared in the paper's \includegraphics
+    if cleaned in declared_images:
+        hit = _try_resolve_in_root(paper_dir, cleaned, exts, enforce_inside=False)
+        if hit is not None:
+            return hit
+
     return None
 
 
@@ -87,6 +164,9 @@ def _render_figure_bytes(path: str, max_width: int = 1000) -> tuple[str, bytes] 
     suffix = fig_path.suffix.lower()
     if suffix in {".png", ".jpg", ".jpeg", ".webp", ".gif"}:
         mime = mimetypes.guess_type(fig_path.name)[0] or "image/png"
+        raw_bytes = fig_path.read_bytes()
+    elif suffix == ".svg":
+        mime = "image/svg+xml"
         raw_bytes = fig_path.read_bytes()
     elif suffix == ".pdf":
         if pymupdf is None:
