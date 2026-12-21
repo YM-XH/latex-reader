@@ -229,7 +229,7 @@ cat > "${INSTALL_DIR}/sidecars/viewer/sidecar.json" <<EOF
     "utf8",
     "sidecar_server.py"
   ],
-  "restart_policy": "on-failure",
+  "restart_policy": "always",
   "display_name": "LaTeX Reader",
   "description": "Vector KaTeX LaTeX reader and line-anchored review comment panel.",
   "has_web_ui": true,
@@ -250,4 +250,4 @@ echo ""
 echo "Installation complete!"
 echo "  Plugin dir : ${INSTALL_DIR}"
 echo "  Venv Python: ${VENV_PY}"
-echo "  Next step  : Restart Antigravity and open the LaTeX Reader side panel."
+echo "  Next step  : Upgrades hot-restart automatically in ~1-4s; restart Antigravity only on first install."

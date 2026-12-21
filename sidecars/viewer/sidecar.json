@@ -5,7 +5,7 @@
     "utf8",
     "sidecar_server.py"
   ],
-  "restart_policy": "on-failure",
+  "restart_policy": "always",
   "display_name": "LaTeX Reader",
   "description": "Vector KaTeX LaTeX reader and line-anchored review comment panel.",
   "has_web_ui": true,

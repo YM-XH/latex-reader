@@ -407,6 +407,26 @@
       background: var(--lr-text); color: var(--lr-bg); padding: 6px 12px;
       border-radius: 6px; font-size: 12px; z-index: 60; display: none;
     }
+    .ver-btn {
+      font-family: ui-monospace, Consolas, monospace; font-size: 11px;
+      color: var(--lr-text-2); position: relative; padding: 0 7px;
+    }
+    .ver-btn.has-update {
+      color: var(--lr-accent); border-color: color-mix(in srgb, var(--lr-accent) 55%, var(--lr-border));
+    }
+    .ver-btn.has-update::after {
+      content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%;
+      background: var(--lr-accent); margin-left: 4px; vertical-align: middle;
+    }
+    .update-banner {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      padding: 5px 12px; border-bottom: 1px solid color-mix(in srgb, var(--lr-accent) 35%, var(--lr-border));
+      background: color-mix(in srgb, var(--lr-accent) 10%, var(--lr-bg-2));
+      font-size: 12px; flex-shrink: 0;
+    }
+    .update-banner.hidden { display: none; }
+    .update-banner-text { color: var(--lr-text); }
+    .update-banner-actions { display: flex; align-items: center; gap: 6px; }
   </style>
 </head>
 <body>
@@ -425,6 +445,16 @@
       <select class="btn" id="diffModeSelect" title="修改对比基线" style="display:none;"></select>
       <button class="btn" id="btnMarkReviewed" title="将当前版本设为已审阅基线，清除现有高亮" style="display:none;">已审阅</button>
       <button class="btn active" id="btnComments">批注 (0)</button>
+      <button class="btn ver-btn" id="btnCheckUpdate" title="点击检查插件更新">更新</button>
+    </div>
+
+    <div class="update-banner hidden" id="updateBanner">
+      <span class="update-banner-text" id="updateBannerText"></span>
+      <div class="update-banner-actions">
+        <button class="btn sm primary" id="btnUpdateCopy" title="复制升级指令，发给 AI 即可自动覆盖升级">复制升级指令</button>
+        <button class="btn sm" id="btnUpdateOpen" title="在浏览器打开 GitHub 更新页面">查看更新</button>
+        <button class="btn sm" id="btnUpdateDismiss" title="忽略此版本提醒">×</button>
+      </div>
     </div>
 
     <div class="path-bar hidden" id="pathBar">
@@ -1829,8 +1859,16 @@ async function checkMtimeTick() {
     const res = await callTool('app_check_mtime', { tex_path: state.paper.texPath });
     const d = res && res.structuredContent;
     if (!d) return;
-    if (d.uiRev && window.__LATEX_READER_UI_REV__ && d.uiRev !== window.__LATEX_READER_UI_REV__) {
+    if (
+      (d.uiRev && window.__LATEX_READER_UI_REV__ && d.uiRev !== window.__LATEX_READER_UI_REV__)
+      || (d.serverRev && window.__LATEX_READER_SERVER_REV__ && d.serverRev !== window.__LATEX_READER_SERVER_REV__)
+    ) {
       window.location.reload();
+      return;
+    }
+    if (d.restarting) {
+      toast('检测到后端更新，正在无感热重启…');
+      setTimeout(() => { window.location.reload(); }, 1600);
       return;
     }
     if (d.activeTex && d.activeTex !== state.paper.texPath) {
@@ -2400,9 +2438,118 @@ el('btnSendAll').onclick = async () => {
   }
 };
 
+// Non-blocking GitHub plugin update checker UI
+const UPDATE_DISMISS_KEY = 'lr_dismissed_update_ver';
+let latestUpdateStatus = null;
+let updateChecking = false;
+
+function initVersionButton() {
+  const btn = el('btnCheckUpdate');
+  const ver = window.__LATEX_READER_VERSION__;
+  if (btn && ver) {
+    btn.textContent = `v${ver}`;
+    btn.title = `当前版本 v${ver} · 点击检查更新`;
+  }
+}
+
+function getDismissedUpdateVersion() {
+  try { return window.localStorage.getItem(UPDATE_DISMISS_KEY) || ''; } catch { return ''; }
+}
+
+function setDismissedUpdateVersion(ver) {
+  try { window.localStorage.setItem(UPDATE_DISMISS_KEY, ver); } catch {}
+}
+
+function renderUpdateStatus(status, forced) {
+  if (!status) return;
+  latestUpdateStatus = status;
+  const btn = el('btnCheckUpdate');
+  const banner = el('updateBanner');
+  const textEl = el('updateBannerText');
+  if (status.currentVersion && btn) {
+    btn.textContent = `v${status.currentVersion}`;
+    btn.title = status.hasUpdate && status.latestVersion
+      ? `发现新版本 v${status.latestVersion}（当前 v${status.currentVersion}）· 点击查看`
+      : `当前版本 v${status.currentVersion} · 点击检查更新`;
+    btn.classList.toggle('has-update', Boolean(status.hasUpdate));
+  }
+  if (!status.enabled) {
+    banner.classList.add('hidden');
+    if (forced) toast('已通过环境变量禁用更新检查');
+    return;
+  }
+  if (status.hasUpdate && status.latestVersion) {
+    const dismissed = getDismissedUpdateVersion();
+    textEl.textContent = `发现 LaTeX Reader 新版本 v${status.latestVersion}（当前 v${status.currentVersion}）`;
+    if (forced || dismissed !== status.latestVersion) {
+      banner.classList.remove('hidden');
+    }
+    if (forced) toast(`发现新版本 v${status.latestVersion}`);
+  } else {
+    banner.classList.add('hidden');
+    if (forced) {
+      if (status.source === 'fallback' && status.error) {
+        toast('检查更新失败（网络超时或离线）');
+      } else {
+        toast(`已是最新版本 (v${status.currentVersion || window.__LATEX_READER_VERSION__ || ''})`);
+      }
+    }
+  }
+}
+
+async function checkForUpdates(forced = false) {
+  if (updateChecking) return;
+  updateChecking = true;
+  try {
+    const res = await callTool('app_check_update', { force: forced });
+    const d = res && res.structuredContent;
+    if (d && d.ok) {
+      renderUpdateStatus(d, forced);
+    } else if (forced) {
+      toast((d && d.error) || '检查更新失败');
+    }
+  } catch {
+    if (forced) toast('检查更新失败');
+  } finally {
+    updateChecking = false;
+  }
+}
+
+initVersionButton();
+el('btnCheckUpdate').onclick = () => checkForUpdates(true);
+el('btnUpdateDismiss').onclick = () => {
+  if (latestUpdateStatus && latestUpdateStatus.latestVersion) {
+    setDismissedUpdateVersion(latestUpdateStatus.latestVersion);
+  }
+  el('updateBanner').classList.add('hidden');
+};
+el('btnUpdateCopy').onclick = async () => {
+  const prompt = (latestUpdateStatus && latestUpdateStatus.upgradePrompt) || '';
+  if (!prompt) return;
+  try {
+    await navigator.clipboard.writeText(prompt);
+    toast('已复制升级指令，发给 Antigravity 即可自动升级');
+  } catch {
+    window.prompt('复制升级指令', prompt);
+  }
+};
+el('btnUpdateOpen').onclick = async () => {
+  const url = (latestUpdateStatus && latestUpdateStatus.releaseUrl) || '';
+  if (!url) return;
+  const res = await callTool('app_open_release', { url });
+  const d = res && res.structuredContent;
+  if (!d || !d.ok) {
+    toast((d && d.error) || '打开更新页面失败');
+  }
+};
+
 setTimeout(() => {
   if (!state.loadedOnce) loadPaper(initialTexParam || null);
 }, 10);
+
+setTimeout(() => {
+  checkForUpdates(false);
+}, 2500);
 
 setInterval(checkMtimeTick, 3000);
 })();

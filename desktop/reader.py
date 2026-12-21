@@ -343,6 +343,8 @@ class Handler(viewer.SidecarHandler):
             if name == 'app_review_preview':
                 main = paper()
                 return self._send_json(200,dict(ok=True,texPath=str(main),review=sidebar_review(main)))
+            if name in ('app_check_update', 'app_open_release'):
+                return self._send_json(200, viewer._dispatch_tool(name, args))
             if not LOCK.acquire(timeout=2):
                 return self._send_json(503,dict(ok=False,error='正在处理另一项请求，请稍后刷新。'))
             try:
@@ -539,6 +541,17 @@ def run_project_tool(name):
     if result.isError:
         raise SystemExit(1)
 
+def desktop_backend_sig():
+    watched = (Path(__file__).resolve(), CARD.parent/'.codex-plugin/plugin.json', *viewer._WATCHED_BACKEND_FILES)
+    parts = []
+    for p in watched:
+        try:
+            st = p.stat()
+            parts.append(f'{p.name}:{st.st_mtime_ns}:{st.st_size}')
+        except OSError:
+            parts.append(f'{p.name}:0:0')
+    return '|'.join(parts)
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('tex', nargs='?')
@@ -559,7 +572,28 @@ if __name__ == '__main__':
         if not args.no_browser:
             _open_viewer(URL+'/ui.html', True)
         if service:
+            boot_sig = desktop_backend_sig()
+            hot_enabled = viewer._hot_restart_enabled()
             try:
-                threading.Event().wait()
+                while True:
+                    time.sleep(3.5)
+                    if hot_enabled and desktop_backend_sig() != boot_sig:
+                        # Wait briefly for in-place update / git pull to finish writing all files
+                        prev = desktop_backend_sig()
+                        for _ in range(4):
+                            time.sleep(0.4)
+                            cur = desktop_backend_sig()
+                            if cur == prev:
+                                break
+                            prev = cur
+                        service.shutdown()
+                        service.server_close()
+                        subprocess.Popen(
+                            [sys.executable,'-X','utf8',str(Path(__file__).resolve()),'--no-browser'],
+                            env=dict(os.environ,LATEX_READER_DESKTOP_PORT=str(PORT)),
+                            cwd=ROOT,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                            close_fds=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),
+                            start_new_session=os.name!='nt')
+                        break
             except KeyboardInterrupt:
                 service.shutdown()

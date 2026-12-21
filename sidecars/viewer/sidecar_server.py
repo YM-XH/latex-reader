@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import sys
 import threading
+import time
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -48,6 +49,11 @@ from latex_parser import (  # noqa: E402
     parse_latex_paper,
     resolve_main_tex,
 )
+from update_checker import (  # noqa: E402
+    UpdateChecker,
+    open_release_url,
+    read_plugin_version,
+)
 
 _HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{3,8}$")
 
@@ -55,6 +61,100 @@ _FIG_BYTES_CACHE: dict[str, tuple[float, int, str, bytes]] = {}
 _PYMUPDF_LOCK = threading.Lock()
 _MAX_FIG_CACHE = 64
 _SUPPORTED_FIG_EXTS = (".pdf", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg")
+
+_SERVER_VERSION = read_plugin_version(PLUGIN_ROOT)
+_WATCHED_BACKEND_FILES: tuple[Path, ...] = (
+    VIEWER_DIR / "sidecar_server.py",
+    SERVER_DIR / "latex_parser.py",
+    SERVER_DIR / "diff_tracker.py",
+    SERVER_DIR / "comment_store.py",
+    SERVER_DIR / "update_checker.py",
+    PLUGIN_ROOT / "plugin.json",
+)
+
+
+def _compute_backend_sig() -> str:
+    parts: list[str] = []
+    for p in _WATCHED_BACKEND_FILES:
+        try:
+            st = p.stat()
+            parts.append(f"{p.name}:{st.st_mtime_ns}:{st.st_size}")
+        except OSError:
+            parts.append(f"{p.name}:0:0")
+    return "|".join(parts)
+
+
+_BOOT_BACKEND_SIG = _compute_backend_sig()
+_SERVER_BOOT_REV = f"{_SERVER_VERSION}:{os.getpid()}:{int(time.time() * 1000)}"
+_ACTIVE_HTTP_SERVER: ThreadingHTTPServer | None = None
+_RESTART_LOCK = threading.Lock()
+_RESTART_SCHEDULED = False
+_UPDATE_CHECKER_LOCK = threading.Lock()
+_UPDATE_CHECKER: UpdateChecker | None = None
+_UPDATE_CHECKER_DATA_DIR: Path | None = None
+
+
+def _hot_restart_enabled() -> bool:
+    return os.environ.get("LATEX_READER_DISABLE_HOT_RESTART", "").strip().lower() not in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+
+
+def _get_update_checker() -> UpdateChecker:
+    global _UPDATE_CHECKER, _UPDATE_CHECKER_DATA_DIR
+    cur_dir = Path(DEFAULT_DATA_DIR).expanduser().resolve()
+    with _UPDATE_CHECKER_LOCK:
+        if _UPDATE_CHECKER is None or _UPDATE_CHECKER_DATA_DIR != cur_dir:
+            _UPDATE_CHECKER = UpdateChecker(cur_dir, read_plugin_version(PLUGIN_ROOT))
+            _UPDATE_CHECKER_DATA_DIR = cur_dir
+        return _UPDATE_CHECKER
+
+
+def _schedule_hot_restart_if_changed() -> bool:
+    """Exit cleanly after file-copy settle when backend files change on disk so host supervisor respawns us."""
+    global _RESTART_SCHEDULED
+    srv = _ACTIVE_HTTP_SERVER
+    if srv is None or not _hot_restart_enabled():
+        return False
+    if _compute_backend_sig() == _BOOT_BACKEND_SIG:
+        return False
+    with _RESTART_LOCK:
+        if _RESTART_SCHEDULED:
+            return True
+        _RESTART_SCHEDULED = True
+
+    def _do_restart() -> None:
+        # Wait briefly so in-place install / git pull finishes copying all files before exiting
+        prev = _compute_backend_sig()
+        for _ in range(4):
+            time.sleep(0.4)
+            cur = _compute_backend_sig()
+            if cur == prev:
+                break
+            prev = cur
+        try:
+            srv.shutdown()
+        except Exception:
+            pass
+        # Fallback exit if serve_forever() does not unwind promptly
+        time.sleep(1.5)
+        os._exit(0)
+
+    threading.Thread(target=_do_restart, name="lr-hot-restart", daemon=True).start()
+    return True
+
+
+def _start_backend_watchdog() -> None:
+    def _watch() -> None:
+        while _ACTIVE_HTTP_SERVER is not None and not _RESTART_SCHEDULED:
+            time.sleep(4.0)
+            if _schedule_hot_restart_if_changed():
+                return
+
+    threading.Thread(target=_watch, name="lr-backend-watchdog", daemon=True).start()
 
 
 def _try_resolve_in_root(
@@ -260,7 +360,21 @@ def _dispatch_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
             "diffRev": get_diff_revision(DEFAULT_DATA_DIR, resolve_main_tex(p)),
             "activeTex": active_tex,
             "uiRev": _get_ui_rev(),
+            "serverRev": _SERVER_BOOT_REV,
+            "restarting": _RESTART_SCHEDULED,
         }
+
+    if name == "app_check_update":
+        force = bool(args.get("force"))
+        return _get_update_checker().check(force=force)
+
+    if name == "app_open_release":
+        raw_url = str(args.get("url") or "").strip()
+        try:
+            opened = open_release_url(raw_url)
+            return {"ok": True, "url": opened}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
 
     if name == "app_add_comment":
         main_tex = resolve_main_tex(str(args["tex_path"]))
@@ -349,6 +463,8 @@ def _build_sidecar_html() -> bytes:
         f"{seed_style}<script>"
         f"window.__LATEX_READER_HOST_BG__ = {json.dumps(host_bg)};"
         f"window.__LATEX_READER_UI_REV__ = {json.dumps(ui_rev)};"
+        f"window.__LATEX_READER_SERVER_REV__ = {json.dumps(_SERVER_BOOT_REV)};"
+        f"window.__LATEX_READER_VERSION__ = {json.dumps(_SERVER_VERSION)};"
         f"</script>"
     )
     if "</head>" in html:
@@ -386,7 +502,13 @@ class SidecarHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         if path == "/health":
-            self._send_json(200, {"ok": True})
+            self._send_json(200, {"ok": True, "version": _SERVER_VERSION, "serverRev": _SERVER_BOOT_REV})
+            return
+        if path == "/api/update-check":
+            qs = parse_qs(parsed.query)
+            force_raw = ((qs.get("force") or [""])[0]).strip().lower()
+            force = force_raw in {"1", "true", "yes"}
+            self._send_json(200, _get_update_checker().check(force=force))
             return
         if path == "/api/figure":
             qs = parse_qs(parsed.query)
@@ -416,6 +538,7 @@ class SidecarHandler(BaseHTTPRequestHandler):
                 self._send_json(500, {"ok": False, "error": "ui/app.html not built"})
                 return
             self._send_bytes(200, "text/html; charset=utf-8", _build_sidecar_html())
+            _schedule_hot_restart_if_changed()
             return
         self._send_json(404, {"ok": False, "error": "Not found"})
 
@@ -434,11 +557,14 @@ class SidecarHandler(BaseHTTPRequestHandler):
                 args = {}
             result = _dispatch_tool(name, args)
             self._send_json(200, result)
+            if name == "app_check_mtime":
+                _schedule_hot_restart_if_changed()
         except Exception as exc:
             self._send_json(500, {"ok": False, "error": str(exc)})
 
 
 def main() -> None:
+    global _ACTIVE_HTTP_SERVER
     parser = argparse.ArgumentParser(description="LaTeX Reader local HTTP viewer server")
     parser.add_argument("--port", type=int, default=None, help="Bind port (default: env or ephemeral)")
     parser.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
@@ -459,13 +585,23 @@ def main() -> None:
             port = 0
 
     server = ThreadingHTTPServer((args.host, port), SidecarHandler)
+    _ACTIVE_HTTP_SERVER = server
     actual_port = server.server_address[1]
+    _start_backend_watchdog()
+    def _prewarm_update() -> None:
+        time.sleep(3.5)
+        try:
+            _get_update_checker().check(force=False)
+        except Exception:
+            pass
+    threading.Thread(target=_prewarm_update, name="lr-update-prewarm", daemon=True).start()
     print(f"READY http://{args.host}:{actual_port}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        _ACTIVE_HTTP_SERVER = None
         server.server_close()
 
 
