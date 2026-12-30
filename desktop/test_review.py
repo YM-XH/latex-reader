@@ -42,7 +42,7 @@ def exercise(tmp):
     child.write_text('第二次修改后，目标函数为 $x^2$。\n','utf8')
     assert key==invoke(post,2,shell,'Bash').split('review_id: ')[1]
     item=review.get_review(data,key)
-    assert item['main']==str(main)
+    assert item['main']==str(main.resolve())
     assert item['changes']['sections/intro.tex']==('第一次修改前。\n','第二次修改后，目标函数为 $x^2$。\n')
     invoke(pre,3,patch)
     assert not invoke(post,3,patch)
@@ -149,8 +149,8 @@ def exercise(tmp):
             req=urllib.request.Request(reader.URL+'/api/tool',body,{'Content-Type':'application/json'})
             return json.load(client.open(req,timeout=5))
         tick=query('check_mtime',main)
-        assert tick['diffRev']==result['diffRev'] and tick['activeTex']==str(main)
-        assert tick['otherReviews']==[{'texPath':str(other),'name':'另一个项目/main.tex'}]
+        assert tick['diffRev']==result['diffRev'] and Path(tick['activeTex']).resolve()==main.resolve()
+        assert tick['otherReviews']==[{'texPath':str(other.resolve()),'name':'另一个项目/main.tex'}]
         assert query('load_paper',other)['review']['id']==other_key!=key
         if '--preview' not in sys.argv:
             assert query('mark_reviewed',other)['review'] is None

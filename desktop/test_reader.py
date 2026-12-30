@@ -80,7 +80,7 @@ def test(main):
         r.store.save_app_state(r.DATA,str(main.parent/'missing.tex'))
         before=r.store.load_app_state(r.DATA)
         found=call('tools/call',dict(name='read_latex_comments',arguments={}))['structuredContent']
-        assert found['texPath']==str(main) and r.store.load_app_state(r.DATA)==before
+        assert Path(found['texPath']).resolve()==main.resolve() and r.store.load_app_state(r.DATA)==before
         r.store.save_app_state(r.DATA,str(main))
         print('MCP comment lookup leaves the active paper unchanged: OK')
         base = {'tex_path':str(main)}
@@ -148,7 +148,7 @@ def run(tmp):
         with patch.object(r.store,'add_comment',wraps=r.store.add_comment) as fn:
             original = fn._mock_wraps
             def readonly(folder,**kw):
-                if folder==main.parent: raise PermissionError()
+                if Path(folder).resolve()==main.parent.resolve(): raise PermissionError()
                 return original(folder,**kw)
             fn.side_effect=readonly
             local = call('add_comment',**fields)['comment']
@@ -171,7 +171,7 @@ def run(tmp):
         bom_main = bom_dir/'main.tex'
         bom_orig = '\ufeff\\documentclass{article}\n\\begin{document}\nFirst paragraph.\n\nSecond paragraph.\n\\end{document}\n'
         bom_main.write_bytes(bom_orig.encode('utf-8'))
-        assert r.review.main_file(bom_main, bom_dir) == bom_main
+        assert r.review.main_file(bom_main, bom_dir) == bom_main.resolve()
         tok = r.begin_edit(bom_main)
         bom_edited = bom_orig.replace('First paragraph.', 'First edited.').replace('Second paragraph.', 'Second edited.')
         bom_main.write_bytes(bom_edited.encode('utf-8'))
@@ -227,7 +227,7 @@ def run(tmp):
                     payload = json.loads(line.split(':', 1)[1].strip())
                     break
             assert event_name == 'tick' and isinstance(payload, dict) and payload.get('ok'), (event_name, payload)
-            assert {'texPath': str(sse_other), 'name': 'sse-other/main.tex'} in (payload.get('otherReviews') or []), payload
+            assert {'texPath': str(sse_other.resolve()), 'name': 'sse-other/main.tex'} in (payload.get('otherReviews') or []), payload
             assert call('check_mtime')['ok']
         finally:
             conn.close()

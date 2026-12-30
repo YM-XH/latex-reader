@@ -344,7 +344,8 @@ class Handler(viewer.SidecarHandler):
         if req.path in {'/api/figure', '/api/tikz', '/api/pdf', '/api/events'}:
             args = parse_qs(req.query)
             tex_arg = args.get('tex',[''])[0]
-            if tex_arg and tex_arg not in store.load_app_state(DATA).get('recent',[]):
+            recent_keys = {os.path.normcase(str(Path(p).resolve())) for p in store.load_app_state(DATA).get('recent',[])}
+            if tex_arg and os.path.normcase(str(Path(tex_arg).resolve())) not in recent_keys:
                 return self.send_error(403)
             if req.path != '/api/events' and not tex_arg:
                 return self.send_error(403)
@@ -374,8 +375,10 @@ class Handler(viewer.SidecarHandler):
                 args['tex_path'] = str(main)
                 if name == 'app_load_paper':
                     capture_changes(main)
-                elif str(main) not in store.load_app_state(DATA).get('recent',[]):
-                    return self.send_error(403)
+                else:
+                    recent_keys = {os.path.normcase(str(Path(p).resolve())) for p in store.load_app_state(DATA).get('recent',[])}
+                    if os.path.normcase(str(main.resolve())) not in recent_keys:
+                        return self.send_error(403)
                 data = viewer._dispatch_tool(name,args)
                 if name in ('app_load_paper','app_mark_reviewed','app_revert_block') and data.get('ok'):
                     data['review'] = sidebar_review(main,name=='app_mark_reviewed')
