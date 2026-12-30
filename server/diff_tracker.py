@@ -9,18 +9,28 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import shutil
 import sqlite3
 import subprocess
 import tempfile
+import threading
 import time
 from typing import Any
 import zlib
 
-from latex_parser import collect_paper_tex_files, parse_blocks_with_overrides
+from latex_parser import (
+    collect_paper_figure_states,
+    collect_paper_tex_files,
+    get_figure_revision,
+    parse_blocks_with_overrides,
+    strip_tex_comment,
+)
 
 MARK_START = "\uE002"
 MARK_END = "\uE003"
+_FIGURES_MANIFEST = "figures.json"
+_FIGURE_TURN_COALESCE_SECONDS = 30.0
 
 _MODE_LABELS = {
     "review": "自上次审阅",
@@ -32,7 +42,19 @@ _VALID_MODES = {"auto", "review", "turn", "git"}
 _TURN_GAP_SECONDS = 600.0
 
 _GIT_ROOT_CACHE: dict[str, str | None] = {}
+_GIT_ROOT_CACHE_LOCK = threading.Lock()
 _BASELINE_BLOCKS_CACHE: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+_BASELINE_BLOCKS_CACHE_LOCK = threading.Lock()
+_WRITE_LOCKS = tuple(threading.Lock() for _ in range(64))
+
+
+def _path_lock(path: Path) -> threading.Lock:
+    key = str(path.resolve()).lower()
+    return _WRITE_LOCKS[hash(key) & 63]
+
+
+def _strip_bom(text: str) -> str:
+    return text[1:] if text.startswith("\ufeff") else text
 
 
 def _git_exe() -> str | None:
@@ -322,6 +344,9 @@ def _sync_newer_sqlite_review(
                     _atomic_write_text(dst, src.read_text(encoding="utf-8", errors="replace"))
                 except OSError:
                     pass
+    if not (review_dir / _FIGURES_MANIFEST).is_file():
+        _copy_figure_manifest(latest_dir, review_dir)
+    _copy_figure_manifest(latest_dir, turn_dir)
 
     for rel, (_, new_txt) in changes.items():
         src = (paper_dir / rel).resolve()
@@ -345,11 +370,32 @@ def _sync_newer_sqlite_review(
     return meta
 
 
-def _atomic_write_text(path: Path, text: str) -> None:
+def _atomic_write_bytes(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
+    with _path_lock(path):
+        tmp = path.with_name(
+            f"{path.name}.{os.getpid()}.{threading.get_ident()}.{secrets.token_hex(4)}.tmp"
+        )
+        try:
+            tmp.write_bytes(data)
+            for attempt in range(8):
+                try:
+                    os.replace(tmp, path)
+                    return
+                except PermissionError:
+                    if attempt == 7:
+                        raise
+                    time.sleep(0.02 * (attempt + 1) + secrets.randbelow(15) / 1000.0)
+        finally:
+            try:
+                if tmp.exists():
+                    tmp.unlink()
+            except OSError:
+                pass
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    _atomic_write_bytes(path, text.encode("utf-8"))
 
 
 def _atomic_write_json(path: Path, payload: Any) -> None:
@@ -415,23 +461,22 @@ def _dir_has_files(path: Path) -> bool:
 
 def _git_repo_root(paper_dir: Path) -> Path | None:
     key = str(paper_dir.resolve()).lower()
-    if key in _GIT_ROOT_CACHE:
-        cached = _GIT_ROOT_CACHE[key]
-        return Path(cached) if cached else None
+    with _GIT_ROOT_CACHE_LOCK:
+        if key in _GIT_ROOT_CACHE:
+            cached = _GIT_ROOT_CACHE[key]
+            return Path(cached) if cached else None
     git_bin = _git_exe()
-    if not git_bin:
-        _GIT_ROOT_CACHE[key] = None
-        return None
-    try:
-        top = _git_output([git_bin, "-C", str(paper_dir.resolve()), "rev-parse", "--show-toplevel"], 3)
-        if top and top.strip():
-            root = str(Path(top.strip()).resolve())
-            _GIT_ROOT_CACHE[key] = root
-            return Path(root)
-    except Exception:
-        pass
-    _GIT_ROOT_CACHE[key] = None
-    return None
+    root_val: str | None = None
+    if git_bin:
+        try:
+            top = _git_output([git_bin, "-C", str(paper_dir.resolve()), "rev-parse", "--show-toplevel"], 3)
+            if top and top.strip():
+                root_val = str(Path(top.strip()).resolve())
+        except Exception:
+            root_val = None
+    with _GIT_ROOT_CACHE_LOCK:
+        _GIT_ROOT_CACHE[key] = root_val
+    return Path(root_val) if root_val else None
 
 
 def _read_git_head_text(paper_dir: Path, file_path: Path) -> str | None:
@@ -510,8 +555,139 @@ def _reverse_tool_edit(new_text: str, tool_name: str, tool_args: dict[str, Any])
     return None
 
 
+def _load_figure_manifest(snap_dir: Path) -> dict[str, dict[str, Any]] | None:
+    manifest_path = snap_dir / _FIGURES_MANIFEST
+    if not manifest_path.is_file():
+        return None
+    try:
+        raw = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            figs = raw.get("figures")
+            if isinstance(figs, dict):
+                return figs
+    except Exception:
+        pass
+    return None
+
+
+def _write_figure_manifest(snap_dir: Path, states: dict[str, dict[str, Any]]) -> None:
+    compact: dict[str, dict[str, Any]] = {}
+    for rel, st in sorted(states.items()):
+        compact[rel] = {
+            "exists": bool(st.get("exists")),
+            "mtimeNs": int(st.get("mtimeNs") or 0),
+            "size": int(st.get("size") or 0),
+            "sha1": str(st.get("sha1") or ""),
+        }
+    _atomic_write_json(snap_dir / _FIGURES_MANIFEST, {"version": 1, "figures": compact})
+
+
+def _copy_figure_manifest(src_dir: Path, dst_dir: Path) -> bool:
+    src = src_dir / _FIGURES_MANIFEST
+    if not src.is_file():
+        return False
+    dst = dst_dir / _FIGURES_MANIFEST
+    try:
+        _atomic_write_text(dst, src.read_text(encoding="utf-8"))
+        return True
+    except OSError:
+        return False
+
+
+def _active_turn_from_state(
+    data_dir: Path,
+    resolved_main: Path,
+    meta: dict[str, Any],
+) -> tuple[str | None, str | None]:
+    """Peek at Antigravity turn_state.json to distinguish same-turn vs new-turn figure edits."""
+    state_path = data_dir.expanduser().resolve() / "turn_state.json"
+    if not state_path.is_file():
+        return None, None
+    try:
+        raw = json.loads(state_path.read_text(encoding="utf-8"))
+    except Exception:
+        return None, None
+    if not isinstance(raw, dict):
+        return None, None
+    now = time.time()
+    main_str = str(resolved_main)
+    last_conv = meta.get("lastAiConvId")
+    if isinstance(last_conv, str) and last_conv in raw:
+        entry = raw.get(last_conv)
+        if isinstance(entry, dict) and now - float(entry.get("updatedAt") or 0.0) <= _TURN_GAP_SECONDS:
+            tid = entry.get("turnId")
+            if isinstance(tid, str) and tid:
+                return tid, last_conv
+    best: tuple[float, str, str] | None = None
+    for cid, entry in raw.items():
+        if not isinstance(entry, dict):
+            continue
+        upd = float(entry.get("updatedAt") or 0.0)
+        if now - upd > _TURN_GAP_SECONDS:
+            continue
+        if str(entry.get("preFigTex") or "") == main_str:
+            tid = entry.get("turnId")
+            if isinstance(tid, str) and tid:
+                if best is None or upd > best[0]:
+                    best = (upd, tid, str(cid))
+    if best is not None:
+        return best[1], best[2]
+    return None, None
+
+
+def _figure_states_to_revs(states: dict[str, dict[str, Any]]) -> dict[str, str]:
+    revs: dict[str, str] = {}
+    for rel, st in states.items():
+        if not st.get("exists"):
+            revs[rel] = "missing"
+        else:
+            sha = str(st.get("sha1") or "")[:10]
+            if sha:
+                revs[rel] = f"{int(st.get('mtimeNs') or 0)}:{int(st.get('size') or 0)}:{sha}"
+            else:
+                revs[rel] = f"{int(st.get('mtimeNs') or 0)}:{int(st.get('size') or 0)}"
+    return revs
+
+
+def _git_changed_figure_rels(
+    paper_dir: Path,
+    cur_figs: dict[str, dict[str, Any]],
+) -> set[str]:
+    repo_root = _git_repo_root(paper_dir)
+    git_bin = _git_exe()
+    if repo_root is None or not git_bin or not cur_figs:
+        return set()
+    git_rel_to_rels: dict[str, list[str]] = {}
+    for rel, st in cur_figs.items():
+        raw_p = st.get("path")
+        if not raw_p:
+            continue
+        try:
+            grel = Path(raw_p).resolve().relative_to(repo_root).as_posix()
+        except ValueError:
+            continue
+        git_rel_to_rels.setdefault(grel, []).append(rel)
+    if not git_rel_to_rels:
+        return set()
+    try:
+        out = _git_output(
+            [git_bin, "-C", str(repo_root), "diff", "--name-only", "HEAD", "--", *sorted(git_rel_to_rels)],
+            4,
+        )
+    except Exception:
+        return set()
+    if not out:
+        return set()
+    changed: set[str] = set()
+    for line in out.splitlines():
+        key = line.strip().replace("\\", "/")
+        for rel in git_rel_to_rels.get(key, []):
+            changed.add(rel)
+    return changed
+
+
 def sync_latest_snapshots(data_dir: Path, main_tex: Path) -> None:
-    """Prime or refresh `latest/` snapshots for all .tex files in the paper."""
+    """Prime or refresh `latest/` snapshots for all .tex files and figure fingerprints in the paper."""
     resolved_main = main_tex.resolve()
     paper_dir = resolved_main.parent.resolve()
     root = _baseline_root(data_dir, paper_dir)
@@ -533,6 +709,155 @@ def sync_latest_snapshots(data_dir: Path, main_tex: Path) -> None:
             except OSError:
                 pass
         _atomic_write_text(dst, disk_text)
+
+    if _load_figure_manifest(latest_dir) is None:
+        cur_figs = collect_paper_figure_states(resolved_main, compute_sha1=True)
+        if cur_figs:
+            _write_figure_manifest(latest_dir, cur_figs)
+            review_dir = root / "review"
+            if _dir_has_files(review_dir) and not (review_dir / _FIGURES_MANIFEST).is_file():
+                _write_figure_manifest(review_dir, cur_figs)
+            turn_dir = root / "turn"
+            if _dir_has_files(turn_dir) and not (turn_dir / _FIGURES_MANIFEST).is_file():
+                _write_figure_manifest(turn_dir, cur_figs)
+
+
+def detect_figure_changes(
+    data_dir: Path,
+    main_tex: Path,
+    turn_id: str | None = None,
+    conv_id: str | None = None,
+) -> bool:
+    """Detect on-disk modifications to referenced figure files without touching .tex files."""
+    resolved_main = main_tex.resolve()
+    paper_dir = resolved_main.parent.resolve()
+    root = _baseline_root(data_dir, paper_dir)
+    latest_dir = root / "latest"
+    review_dir = root / "review"
+    turn_dir = root / "turn"
+
+    stat_figs = collect_paper_figure_states(resolved_main, compute_sha1=False)
+    prev_figs = _load_figure_manifest(latest_dir)
+
+    if prev_figs is None:
+        if not stat_figs:
+            return False
+        cur_figs = collect_paper_figure_states(resolved_main, compute_sha1=True)
+        _write_figure_manifest(latest_dir, cur_figs)
+        if _dir_has_files(review_dir) and not (review_dir / _FIGURES_MANIFEST).is_file():
+            _write_figure_manifest(review_dir, cur_figs)
+        if _dir_has_files(turn_dir) and not (turn_dir / _FIGURES_MANIFEST).is_file():
+            _write_figure_manifest(turn_dir, cur_figs)
+        return False
+
+    if not stat_figs:
+        return False
+
+    need_hash = False
+    for rel, st in stat_figs.items():
+        prev = prev_figs.get(rel)
+        if prev is None:
+            if st["exists"]:
+                need_hash = True
+                break
+            continue
+        if bool(st["exists"]) != bool(prev.get("exists", True)):
+            need_hash = True
+            break
+        if st["exists"] and (
+            int(st["mtimeNs"]) != int(prev.get("mtimeNs") or 0)
+            or int(st["size"]) != int(prev.get("size") or 0)
+            or not prev.get("sha1")
+        ):
+            need_hash = True
+            break
+
+    if not need_hash:
+        return False
+
+    cur_figs = collect_paper_figure_states(resolved_main, compute_sha1=True)
+    changed_rels: list[str] = []
+    manifest_dirty = False
+    for rel, st in cur_figs.items():
+        prev = prev_figs.get(rel)
+        if prev is None:
+            # Newly referenced in .tex — record in latest without creating a spurious figure-only turn
+            manifest_dirty = True
+            continue
+        prev_exists = bool(prev.get("exists", True))
+        cur_exists = bool(st["exists"])
+        if cur_exists != prev_exists:
+            changed_rels.append(rel)
+            manifest_dirty = True
+        elif cur_exists:
+            prev_sha = str(prev.get("sha1") or "")
+            cur_sha = str(st.get("sha1") or "")
+            if prev_sha and cur_sha and prev_sha != cur_sha:
+                changed_rels.append(rel)
+                manifest_dirty = True
+            elif (
+                int(st["mtimeNs"]) != int(prev.get("mtimeNs") or 0)
+                or int(st["size"]) != int(prev.get("size") or 0)
+                or prev_sha != cur_sha
+            ):
+                manifest_dirty = True
+
+    if not changed_rels:
+        if manifest_dirty:
+            _write_figure_manifest(latest_dir, cur_figs)
+        return False
+
+    meta = _load_meta(root, paper_dir, resolved_main)
+    now = time.time()
+    eff_turn_id = turn_id
+    eff_conv_id = conv_id
+    if not eff_turn_id:
+        eff_turn_id, eff_conv_id = _active_turn_from_state(data_dir, resolved_main, meta)
+
+    # Seed review baseline from previous snapshots if missing
+    if not _dir_has_files(review_dir):
+        _seed_other_files(review_dir, latest_dir, paper_dir, resolved_main, "")
+        _write_figure_manifest(review_dir, prev_figs)
+    elif not (review_dir / _FIGURES_MANIFEST).is_file():
+        _write_figure_manifest(review_dir, prev_figs)
+
+    last_ts = float(meta.get("lastAiEditTs") or 0.0)
+    if eff_turn_id:
+        new_turn = (
+            (not meta.get("lastAiTurnId"))
+            or (eff_turn_id != meta.get("lastAiTurnId"))
+            or (not _dir_has_files(turn_dir))
+        )
+    else:
+        new_turn = (
+            last_ts <= 0.0
+            or (now - last_ts > _FIGURE_TURN_COALESCE_SECONDS)
+            or (not _dir_has_files(turn_dir))
+        )
+
+    if new_turn:
+        shutil.rmtree(turn_dir, ignore_errors=True)
+        turn_dir.mkdir(parents=True, exist_ok=True)
+        _seed_other_files(turn_dir, latest_dir, paper_dir, resolved_main, "")
+        _write_figure_manifest(turn_dir, prev_figs)
+        meta["turnStartedAt"] = _now_iso()
+    elif not (turn_dir / _FIGURES_MANIFEST).is_file():
+        _write_figure_manifest(turn_dir, prev_figs)
+
+    if new_turn or meta.get("preferredMode") in {"auto", "git", None, ""}:
+        meta["preferredMode"] = "auto"
+
+    _write_figure_manifest(latest_dir, cur_figs)
+
+    meta["aiRevision"] = int(meta.get("aiRevision") or 0) + 1
+    meta["lastAiEditTs"] = now
+    meta["lastAiEditAt"] = _now_iso()
+    if eff_conv_id:
+        meta["lastAiConvId"] = eff_conv_id
+    if eff_turn_id:
+        meta["lastAiTurnId"] = eff_turn_id
+    _atomic_write_json(root / "meta.json", meta)
+    return True
 
 
 def _seed_other_files(
@@ -616,6 +941,13 @@ def record_ai_edit(
         if rev_file and not rev_file.is_file():
             _atomic_write_text(rev_file, pre_text)
             _seed_other_files(review_dir, latest_dir, paper_dir, resolved_main, rel)
+        if not (review_dir / _FIGURES_MANIFEST).is_file():
+            if not _copy_figure_manifest(latest_dir, review_dir):
+                cur_figs = collect_paper_figure_states(resolved_main, compute_sha1=True)
+                if cur_figs:
+                    _write_figure_manifest(review_dir, cur_figs)
+                    if not (latest_dir / _FIGURES_MANIFEST).is_file():
+                        _write_figure_manifest(latest_dir, cur_figs)
 
         last_ts = float(meta.get("lastAiEditTs") or 0.0)
         last_conv = meta.get("lastAiConvId")
@@ -639,11 +971,17 @@ def record_ai_edit(
             if t_file:
                 _atomic_write_text(t_file, pre_text)
             _seed_other_files(turn_dir, latest_dir, paper_dir, resolved_main, rel)
+            if not _copy_figure_manifest(latest_dir, turn_dir):
+                cur_figs = collect_paper_figure_states(resolved_main, compute_sha1=True)
+                if cur_figs:
+                    _write_figure_manifest(turn_dir, cur_figs)
             meta["turnStartedAt"] = _now_iso()
         else:
             t_file = _safe_snap_file(turn_dir, rel)
             if t_file and not t_file.is_file():
                 _atomic_write_text(t_file, pre_text)
+            if not (turn_dir / _FIGURES_MANIFEST).is_file():
+                _copy_figure_manifest(latest_dir, turn_dir)
 
         if new_turn or meta.get("preferredMode") in {"auto", "git", None, ""}:
             meta["preferredMode"] = "auto"
@@ -686,6 +1024,16 @@ def mark_reviewed(data_dir: Path, main_tex: Path) -> dict[str, Any]:
         if lat_dst:
             _atomic_write_text(lat_dst, text)
 
+    cur_figs = collect_paper_figure_states(resolved_main, compute_sha1=True)
+    if cur_figs:
+        _write_figure_manifest(review_dir, cur_figs)
+        _write_figure_manifest(latest_dir, cur_figs)
+    elif (latest_dir / _FIGURES_MANIFEST).is_file():
+        try:
+            (latest_dir / _FIGURES_MANIFEST).unlink()
+        except OSError:
+            pass
+
     meta = _load_meta(root, paper_dir, resolved_main)
     meta["preferredMode"] = "auto"
     meta["reviewMarkedAt"] = _now_iso()
@@ -719,10 +1067,12 @@ def get_diff_revision(data_dir: Path, main_tex: Path) -> str:
             pass
     root = _baseline_root(data_dir, paper_dir)
     meta = _load_meta(root, paper_dir, resolved_main)
-    return (
+    fig_rev = get_figure_revision(resolved_main)
+    base_rev = (
         f"{max_mtime:.6f}:{int(meta.get('aiRevision') or 0)}:"
         f"{meta.get('preferredMode') or 'auto'}:{comments_mtime:.6f}"
     )
+    return f"{base_rev}:{fig_rev}" if fig_rev else base_rev
 
 
 def _tokenize_inline_latex(text: str) -> list[str]:
@@ -773,19 +1123,46 @@ def _load_baseline_texts(
         for rel in sorted(files):
             snap_file = _safe_snap_file(snap_dir, rel)
             if snap_file and snap_file.is_file():
-                out[rel] = snap_file.read_text(encoding="utf-8", errors="replace")
+                out[rel] = _strip_bom(snap_file.read_text(encoding="utf-8", errors="replace"))
                 continue
             lat_file = _safe_snap_file(latest_dir, rel)
             if lat_file and lat_file.is_file():
-                out[rel] = lat_file.read_text(encoding="utf-8", errors="replace")
+                out[rel] = _strip_bom(lat_file.read_text(encoding="utf-8", errors="replace"))
                 continue
             disk_file = (paper_dir / rel).resolve()
-            out[rel] = disk_file.read_text(encoding="utf-8", errors="replace") if disk_file.is_file() else ""
+            out[rel] = (
+                _strip_bom(disk_file.read_text(encoding="utf-8", errors="replace"))
+                if disk_file.is_file()
+                else ""
+            )
     elif mode == "git":
         for rel in sorted(files):
             head_txt = _read_git_head_text(paper_dir, (paper_dir / rel).resolve())
-            out[rel] = head_txt if head_txt is not None else ""
+            out[rel] = _strip_bom(head_txt) if head_txt is not None else ""
     return out
+
+
+def _get_baseline_blocks(
+    resolved_main: Path,
+    active_mode: str,
+    baseline_texts: dict[str, str],
+) -> list[dict[str, Any]]:
+    digest_hash = hashlib.sha1(
+        "\0".join(f"{k}:{baseline_texts[k]}" for k in sorted(baseline_texts)).encode("utf-8")
+    ).hexdigest()[:16]
+    cache_key = (str(resolved_main), active_mode, digest_hash)
+    with _BASELINE_BLOCKS_CACHE_LOCK:
+        cached = _BASELINE_BLOCKS_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    old_blocks = parse_blocks_with_overrides(resolved_main, baseline_texts)
+    with _BASELINE_BLOCKS_CACHE_LOCK:
+        if len(_BASELINE_BLOCKS_CACHE) >= 8:
+            oldest = next(iter(_BASELINE_BLOCKS_CACHE), None)
+            if oldest is not None:
+                _BASELINE_BLOCKS_CACHE.pop(oldest, None)
+        _BASELINE_BLOCKS_CACHE[cache_key] = old_blocks
+    return old_blocks
 
 
 def _map_range_hunk(
@@ -832,24 +1209,39 @@ def _pick_matching_old_block(
         return None
     if len(candidates) == 1:
         return candidates[0]
-    cur_sig = str(
-        cur.get("title")
-        or cur.get("caption")
-        or cur.get("text")
-        or cur.get("tex")
-        or ""
-    )[:120]
+    cur_sig = (
+        _block_plain_text(cur)
+        or str(
+            cur.get("title")
+            or cur.get("caption")
+            or cur.get("text")
+            or cur.get("tex")
+            or cur.get("code")
+            or cur.get("rawTex")
+            or ""
+        )
+    )[:400]
+    cur_labels = set(cur.get("labels") or [])
+    cur_line = int(cur.get("lineStart") or 1)
     best = candidates[0]
     best_score = -1.0
     for cand in candidates:
-        cand_sig = str(
-            cand.get("title")
-            or cand.get("caption")
-            or cand.get("text")
-            or cand.get("tex")
-            or ""
-        )[:120]
-        score = difflib.SequenceMatcher(None, cur_sig, cand_sig).ratio()
+        cand_sig = (
+            _block_plain_text(cand)
+            or str(
+                cand.get("title")
+                or cand.get("caption")
+                or cand.get("text")
+                or cand.get("tex")
+                or cand.get("code")
+                or cand.get("rawTex")
+                or ""
+            )
+        )[:400]
+        lbl_bonus = 0.5 if (cur_labels and (cur_labels & set(cand.get("labels") or []))) else 0.0
+        txt_score = difflib.SequenceMatcher(None, cur_sig, cand_sig).ratio() if (cur_sig or cand_sig) else 0.0
+        dist_bonus = 0.05 / (1.0 + abs(cur_line - int(cand.get("lineStart") or 1)))
+        score = txt_score + lbl_bonus + dist_bonus
         if score > best_score:
             best_score = score
             best = cand
@@ -870,21 +1262,42 @@ def _block_plain_text(blk: dict[str, Any] | None) -> str:
         return _strip_diff_markers(str(blk.get("title") or ""))
     if kind == "math":
         return str(blk.get("tex") or "")
+    if kind == "code":
+        parts: list[str] = []
+        hdr = _strip_diff_markers(str(blk.get("title") or blk.get("caption") or ""))
+        if hdr:
+            parts.append(hdr)
+        code_body = str(blk.get("code") if blk.get("code") is not None else (blk.get("text") or ""))
+        if code_body:
+            parts.append(code_body)
+        return "\n".join(parts)
     if kind == "list":
         return "\n".join(f"• {_strip_diff_markers(str(it))}" for it in (blk.get("items") or []))
-    if kind in {"theorem", "abstract"}:
-        parts: list[str] = []
+    if kind in {"theorem", "abstract", "callout"}:
+        parts = []
+        if kind == "callout" and blk.get("title"):
+            parts.append(_strip_diff_markers(str(blk.get("title") or "")))
         for ch in blk.get("children") or []:
             ck = ch.get("kind")
-            if ck == "paragraph":
-                parts.append(_strip_diff_markers(str(ch.get("text") or "")))
-            elif ck == "math":
+            if ck == "math":
                 parts.append(f"$$ {ch.get('tex') or ''} $$")
-            elif ck == "list":
-                parts.append(_block_plain_text(ch))
+            else:
+                ch_txt = _block_plain_text(ch)
+                if ch_txt:
+                    parts.append(ch_txt)
         return "\n".join(p for p in parts if p)
+    if kind == "tikz":
+        return str(blk.get("rawTex") or "")
     if kind == "figure":
-        return _strip_diff_markers(str(blk.get("caption") or ""))
+        parts = []
+        cap = _strip_diff_markers(str(blk.get("caption") or ""))
+        if cap:
+            parts.append(cap)
+        for ch in blk.get("children") or []:
+            ch_txt = _block_plain_text(ch)
+            if ch_txt:
+                parts.append(ch_txt)
+        return "\n".join(parts)
     if kind == "table":
         parts = [_strip_diff_markers(str(blk.get("caption") or ""))]
         for row in blk.get("rows") or []:
@@ -929,6 +1342,11 @@ def _build_diff_segments(old_text: str, new_text: str) -> list[dict[str, str]]:
     return segs
 
 
+def _norm_raw_tex(raw: str) -> str:
+    cleaned = "\n".join(strip_tex_comment(ln) for ln in str(raw or "").splitlines())
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
 def _annotate_block(cur: dict[str, Any], old: dict[str, Any] | None) -> bool:
     """Mutate `cur` with inline diff markers and return True iff rendered content actually differs."""
     kind = cur.get("kind")
@@ -950,6 +1368,24 @@ def _annotate_block(cur: dict[str, Any], old: dict[str, Any] | None) -> bool:
     if kind == "math":
         return old is None or cur.get("tex", "") != old.get("tex", "")
 
+    if kind == "code":
+        if old is None:
+            return True
+        old_code = str(old.get("code") if old.get("code") is not None else (old.get("text") or ""))
+        new_code = str(cur.get("code") if cur.get("code") is not None else (cur.get("text") or ""))
+        any_changed = old_code != new_code or str(old.get("language") or "") != str(cur.get("language") or "")
+        if cur.get("title") or old.get("title"):
+            marked_t, t_chg = _mark_inline_diff(str(old.get("title") or ""), str(cur.get("title") or ""))
+            if t_chg:
+                cur["title"] = marked_t
+                any_changed = True
+        if cur.get("caption") or old.get("caption"):
+            marked_c, c_chg = _mark_inline_diff(str(old.get("caption") or ""), str(cur.get("caption") or ""))
+            if c_chg:
+                cur["caption"] = marked_c
+                any_changed = True
+        return any_changed
+
     if kind == "list":
         old_items = (old or {}).get("items") or []
         new_items = cur.get("items") or []
@@ -965,25 +1401,38 @@ def _annotate_block(cur: dict[str, Any], old: dict[str, Any] | None) -> bool:
             cur["items"] = out_items
         return any_changed
 
-    if kind in {"theorem", "abstract"}:
+    if kind in {"theorem", "abstract", "callout"}:
         old_children = (old or {}).get("children") or []
         new_children = cur.get("children") or []
         any_changed = old is None or len(old_children) != len(new_children)
+        if kind == "callout":
+            old_t = (old or {}).get("title", "")
+            marked_t, t_chg = _mark_inline_diff(old_t, cur.get("title", ""))
+            if t_chg:
+                cur["title"] = marked_t
+                any_changed = True
         for idx, ch in enumerate(new_children):
             old_ch = old_children[idx] if idx < len(old_children) and old_children[idx].get("kind") == ch.get("kind") else None
-            if ch.get("kind") == "paragraph":
+            ck = ch.get("kind")
+            if ck == "paragraph":
                 marked, chg = _mark_inline_diff((old_ch or {}).get("text", ""), ch.get("text", ""))
                 if chg:
                     ch["text"] = marked
                     any_changed = True
-            elif ch.get("kind") == "list":
+            elif ck in {"list", "table", "callout", "figure", "algorithm"}:
                 if _annotate_block(ch, old_ch):
                     any_changed = True
-            elif ch.get("kind") == "math":
-                if old_ch is None or ch.get("tex", "") != old_ch.get("tex", ""):
+            elif ck in {"math", "code", "tikz"}:
+                if _annotate_block(ch, old_ch):
                     ch["changed"] = True
                     any_changed = True
         return any_changed
+
+    if kind == "tikz":
+        return old is None or cur.get("tikzHash") != old.get("tikzHash")
+
+    if kind == "hr":
+        return False
 
     if kind == "figure":
         old_cap = (old or {}).get("caption", "")
@@ -991,7 +1440,26 @@ def _annotate_block(cur: dict[str, Any], old: dict[str, Any] | None) -> bool:
         if chg:
             cur["caption"] = marked
         imgs_changed = old is None or (cur.get("images") or []) != (old.get("images") or [])
-        return chg or imgs_changed
+        subfigs_changed = old is not None and (cur.get("subfigures") or []) != (old.get("subfigures") or [])
+        tikz_changed = old is not None and (cur.get("tikzHash") or "") != (old.get("tikzHash") or "")
+        children_changed = False
+        new_children = cur.get("children") or []
+        old_children = (old or {}).get("children") or []
+        if new_children or old_children:
+            if old is None or len(old_children) != len(new_children):
+                children_changed = True
+            for idx, ch in enumerate(new_children):
+                old_ch = (
+                    old_children[idx]
+                    if idx < len(old_children) and old_children[idx].get("kind") == ch.get("kind")
+                    else None
+                )
+                if _annotate_block(ch, old_ch):
+                    if ch.get("kind") in {"math", "code", "tikz"}:
+                        ch["changed"] = True
+                    children_changed = True
+        raw_changed = old is not None and _norm_raw_tex(cur.get("rawTex", "")) != _norm_raw_tex(old.get("rawTex", ""))
+        return chg or imgs_changed or subfigs_changed or tikz_changed or children_changed or raw_changed
 
     if kind == "table":
         any_changed = False
@@ -1096,6 +1564,12 @@ def annotate_paper_diff(
         "reviewMarkedAt": meta.get("reviewMarkedAt"),
     }
 
+    cur_figs = collect_paper_figure_states(resolved_main, compute_sha1=True)
+    if cur_figs:
+        parsed["figureRevs"] = _figure_states_to_revs(cur_figs)
+    else:
+        parsed["figureRevs"] = {}
+
     if active_mode == "none":
         parsed["diff"] = base_meta
         return parsed
@@ -1106,14 +1580,41 @@ def annotate_paper_diff(
         parsed["diff"] = base_meta
         return parsed
 
+    changed_fig_rels: set[str] = set()
+    if cur_figs:
+        if active_mode in {"review", "turn"}:
+            base_figs = _load_figure_manifest(root / active_mode)
+            if base_figs is not None:
+                for rel, cur_info in cur_figs.items():
+                    prev_info = base_figs.get(rel)
+                    if prev_info is None:
+                        continue
+                    prev_exists = bool(prev_info.get("exists", True))
+                    cur_exists = bool(cur_info.get("exists"))
+                    if cur_exists != prev_exists:
+                        changed_fig_rels.add(rel)
+                    elif (
+                        cur_exists
+                        and cur_info.get("sha1")
+                        and prev_info.get("sha1")
+                        and cur_info["sha1"] != prev_info["sha1"]
+                    ):
+                        changed_fig_rels.add(rel)
+        elif active_mode == "git":
+            changed_fig_rels = _git_changed_figure_rels(paper_dir, cur_figs)
+
     baseline_texts = _load_baseline_texts(paper_dir, root, active_mode, files)
 
     opcodes_by_file: dict[str, list[tuple[str, int, int, int, int]]] = {}
     any_file_diff = False
     for rel in sorted(files):
         disk_file = (paper_dir / rel).resolve()
-        new_lines = disk_file.read_text(encoding="utf-8", errors="replace").splitlines() if disk_file.is_file() else []
-        old_lines = baseline_texts.get(rel, "").splitlines()
+        new_lines = (
+            _strip_bom(disk_file.read_text(encoding="utf-8", errors="replace")).splitlines()
+            if disk_file.is_file()
+            else []
+        )
+        old_lines = _strip_bom(baseline_texts.get(rel, "")).splitlines()
         if new_lines == old_lines:
             continue
         sm = difflib.SequenceMatcher(None, old_lines, new_lines, autojunk=False)
@@ -1122,25 +1623,16 @@ def annotate_paper_diff(
             opcodes_by_file[rel] = ops
             any_file_diff = True
 
-    if not any_file_diff:
+    if not any_file_diff and not changed_fig_rels:
         parsed["diff"] = base_meta
         return parsed
 
-    digest_hash = hashlib.sha1(
-        "\0".join(f"{k}:{baseline_texts[k]}" for k in sorted(baseline_texts)).encode("utf-8")
-    ).hexdigest()[:16]
-    cache_key = (str(resolved_main), active_mode, digest_hash)
-    old_blocks = _BASELINE_BLOCKS_CACHE.get(cache_key)
-    if old_blocks is None:
-        old_blocks = parse_blocks_with_overrides(resolved_main, baseline_texts)
-        if len(_BASELINE_BLOCKS_CACHE) >= 8:
-            _BASELINE_BLOCKS_CACHE.pop(next(iter(_BASELINE_BLOCKS_CACHE)))
-        _BASELINE_BLOCKS_CACHE[cache_key] = old_blocks
-
     old_index: dict[tuple[str, str], list[dict[str, Any]]] = {}
-    for ob in old_blocks:
-        ok = (str(ob.get("file") or ""), str(ob.get("kind") or ""))
-        old_index.setdefault(ok, []).append(ob)
+    if any_file_diff:
+        old_blocks = _get_baseline_blocks(resolved_main, active_mode, baseline_texts)
+        for ob in old_blocks:
+            ok = (str(ob.get("file") or ""), str(ob.get("kind") or ""))
+            old_index.setdefault(ok, []).append(ob)
 
     changed_ids: list[str] = []
     for blk in blocks:
@@ -1149,34 +1641,311 @@ def annotate_paper_diff(
             continue
         rel = str(blk.get("file") or "")
         ops = opcodes_by_file.get(rel)
-        if not ops:
-            continue
-        l_start = int(blk.get("lineStart") or 1)
-        l_end = int(blk.get("lineEnd") or l_start)
-        touched, pure_insert, o_start, o_end = _map_range_hunk(ops, l_start, l_end)
-        if not touched:
-            continue
+        blk_marked = False
+        if ops:
+            l_start = int(blk.get("lineStart") or 1)
+            l_end = int(blk.get("lineEnd") or l_start)
+            touched, pure_insert, o_start, o_end = _map_range_hunk(ops, l_start, l_end)
+            if touched:
+                matched_old: dict[str, Any] | None = None
+                if not pure_insert:
+                    cands = [
+                        ob
+                        for ob in old_index.get((rel, str(kind)), [])
+                        if int(ob.get("lineEnd") or 1) >= o_start and int(ob.get("lineStart") or 1) <= o_end
+                    ]
+                    matched_old = _pick_matching_old_block(blk, cands)
 
-        matched_old: dict[str, Any] | None = None
-        if not pure_insert:
-            cands = [
-                ob
-                for ob in old_index.get((rel, str(kind)), [])
-                if int(ob.get("lineEnd") or 1) >= o_start and int(ob.get("lineStart") or 1) <= o_end
-            ]
-            matched_old = _pick_matching_old_block(blk, cands)
+                if _annotate_block(blk, matched_old):
+                    blk["changed"] = True
+                    blk["changeType"] = "inserted" if matched_old is None else "modified"
+                    if matched_old is not None:
+                        old_plain = _block_plain_text(matched_old)
+                        new_plain = _block_plain_text(blk)
+                        if old_plain != new_plain and (old_plain or new_plain):
+                            blk["diffCompare"] = _build_diff_segments(old_plain, new_plain)
+                    changed_ids.append(str(blk.get("id")))
+                    blk_marked = True
 
-        if _annotate_block(blk, matched_old):
-            blk["changed"] = True
-            blk["changeType"] = "inserted" if matched_old is None else "modified"
-            if matched_old is not None:
-                old_plain = _block_plain_text(matched_old)
-                new_plain = _block_plain_text(blk)
-                if old_plain != new_plain and (old_plain or new_plain):
-                    blk["diffCompare"] = _build_diff_segments(old_plain, new_plain)
-            changed_ids.append(str(blk.get("id")))
+        if kind == "figure" and changed_fig_rels:
+            blk_changed_imgs = [img for img in (blk.get("images") or []) if img in changed_fig_rels]
+            if blk_changed_imgs:
+                blk["changedImages"] = blk_changed_imgs
+                if not blk_marked:
+                    blk["changed"] = True
+                    blk["changeType"] = "modified"
+                    changed_ids.append(str(blk.get("id")))
 
     base_meta["changedBlockIds"] = changed_ids
     base_meta["changedCount"] = len(changed_ids)
     parsed["diff"] = base_meta
     return parsed
+
+
+def _match_blocks_in_hunk(
+    new_blocks: list[dict[str, Any]],
+    old_blocks: list[dict[str, Any]],
+    j1: int,
+    j2: int,
+    i1: int,
+    i2: int,
+) -> dict[str, dict[str, Any]]:
+    """1-to-1 match current blocks to baseline blocks within a hunk by labels, text similarity, and position."""
+    if not new_blocks or not old_blocks:
+        return {}
+    j_span = max(1, j2 - j1)
+    i_span = max(1, i2 - i1)
+
+    def _sig(b: dict[str, Any]) -> str:
+        s = _block_plain_text(b)
+        if not s:
+            s = str(b.get("rawTex") or "")
+        return s[:400]
+
+    def _rel_pos(b: dict[str, Any], base: int, span: int) -> float:
+        s0 = max(0, int(b.get("lineStart") or 1) - 1)
+        s1 = max(s0 + 1, int(b.get("lineEnd") or (s0 + 1)))
+        return (0.5 * (s0 + s1) - base) / span
+
+    scored: list[tuple[float, int, int]] = []
+    new_sigs = [_sig(nb) for nb in new_blocks]
+    old_sigs = [_sig(ob) for ob in old_blocks]
+    new_labels = [set(nb.get("labels") or []) for nb in new_blocks]
+    old_labels = [set(ob.get("labels") or []) for ob in old_blocks]
+
+    for ni, nb in enumerate(new_blocks):
+        npos = _rel_pos(nb, j1, j_span)
+        for oi, ob in enumerate(old_blocks):
+            opos = _rel_pos(ob, i1, i_span)
+            lbl_bonus = 0.5 if (new_labels[ni] and (new_labels[ni] & old_labels[oi])) else 0.0
+            txt_sim = (
+                difflib.SequenceMatcher(None, new_sigs[ni], old_sigs[oi]).ratio()
+                if (new_sigs[ni] or old_sigs[oi])
+                else 0.0
+            )
+            pos_sim = max(0.0, 1.0 - abs(npos - opos))
+            score = txt_sim + lbl_bonus + 0.15 * pos_sim
+            scored.append((score, ni, oi))
+
+    scored.sort(key=lambda t: t[0], reverse=True)
+    matched: dict[str, dict[str, Any]] = {}
+    used_n: set[int] = set()
+    used_o: set[int] = set()
+    for _score, ni, oi in scored:
+        if ni in used_n or oi in used_o:
+            continue
+        used_n.add(ni)
+        used_o.add(oi)
+        matched[str(new_blocks[ni].get("id") or "")] = old_blocks[oi]
+    return matched
+
+
+def revert_block_to_baseline(
+    data_dir: Path,
+    main_tex: Path,
+    parsed: dict[str, Any],
+    block_id: str,
+    requested_mode: str | None = None,
+    expected_raw_tex: str | None = None,
+    manual_git: bool = False,
+) -> dict[str, Any]:
+    """Safely revert a single changed block's .tex lines back to the active diff baseline."""
+    resolved_main = main_tex.resolve()
+    paper_dir = resolved_main.parent.resolve()
+    root = _baseline_root(data_dir, paper_dir)
+    annotate_paper_diff(
+        data_dir,
+        resolved_main,
+        parsed,
+        requested_mode=requested_mode,
+        manual_git=manual_git,
+    )
+    active_mode = str((parsed.get("diff") or {}).get("mode") or "none")
+    if active_mode not in {"turn", "review", "git"}:
+        return {"ok": False, "error": "当前没有可用的修改基线"}
+
+    blk = next((b for b in (parsed.get("blocks") or []) if str(b.get("id")) == str(block_id)), None)
+    if blk is None:
+        return {"ok": False, "error": f"未找到目标段落块: {block_id}"}
+    if expected_raw_tex is not None and str(blk.get("rawTex") or "") != expected_raw_tex:
+        return {"ok": False, "error": "文件内容已变化，请刷新后再试"}
+
+    rel = str(blk.get("file") or "")
+    if not rel:
+        return {"ok": False, "error": "目标块缺少源文件路径"}
+    disk_file = (paper_dir / rel).resolve()
+    try:
+        disk_file.relative_to(paper_dir)
+    except ValueError:
+        return {"ok": False, "error": "目标文件不在论文目录内"}
+    if not disk_file.is_file() or disk_file.suffix.lower() != ".tex":
+        return {"ok": False, "error": f"不支持回滚该文件: {rel}"}
+
+    all_blocks: list[dict[str, Any]] = parsed.get("blocks") or []
+    all_files = {str(b.get("file")) for b in all_blocks if b.get("file")}
+    all_files.add(rel)
+    baseline_texts = _load_baseline_texts(paper_dir, root, active_mode, all_files)
+    old_text = baseline_texts.get(rel)
+    if old_text is None:
+        return {"ok": False, "error": "未找到该文件的基线快照"}
+
+    try:
+        raw_bytes = disk_file.read_bytes()
+    except OSError as exc:
+        return {"ok": False, "error": f"读取目标文件失败: {exc}"}
+    has_bom = raw_bytes.startswith(b"\xef\xbb\xbf")
+    payload_bytes = raw_bytes[3:] if has_bom else raw_bytes
+    try:
+        new_raw = payload_bytes.decode("utf-8")
+    except UnicodeDecodeError:
+        return {"ok": False, "error": "该文件不是 UTF-8 编码，为避免乱码已取消自动撤销"}
+
+    eol = "\r\n" if b"\r\n" in payload_bytes else "\n"
+    trailing_nl = new_raw.endswith("\r\n") or new_raw.endswith("\n")
+    old_text_clean = _strip_bom(old_text)
+    old_lines = old_text_clean.splitlines()
+    new_lines = new_raw.splitlines()
+    if old_lines == new_lines:
+        if blk.get("changedImages"):
+            return {"ok": False, "error": "该块仅修改了外部图片文件，不支持从文本基线撤销"}
+        return {"ok": False, "error": "该文件相对基线没有可撤销的文本改动"}
+
+    b0 = max(0, int(blk.get("lineStart") or 1) - 1)
+    b1 = min(len(new_lines), max(b0 + 1, int(blk.get("lineEnd") or (b0 + 1))))
+    if b0 >= len(new_lines) or b1 <= b0:
+        return {"ok": False, "error": "目标块行号超出文件范围，请刷新后再试"}
+
+    sm = difflib.SequenceMatcher(None, old_lines, new_lines, autojunk=False)
+    ops = sm.get_opcodes()
+    hit_ops = [op for op in ops if op[0] != "equal" and not (op[4] <= b0 or op[3] >= b1)]
+    if not hit_ops:
+        if blk.get("changedImages"):
+            return {"ok": False, "error": "该块仅修改了外部图片文件，不支持从文本基线撤销"}
+        return {"ok": False, "error": "该块相对基线没有可撤销的文本改动"}
+
+    file_blocks = [
+        b for b in all_blocks
+        if str(b.get("file") or "") == rel and b.get("kind") != "bibliography"
+    ]
+    touched, pure_insert, _o_start, _o_end = _map_range_hunk(ops, b0 + 1, b1)
+    if not touched:
+        if blk.get("changedImages"):
+            return {"ok": False, "error": "该块仅修改了外部图片文件，不支持从文本基线撤销"}
+        return {"ok": False, "error": "该块相对基线没有可撤销的文本改动"}
+
+    def _pure_insert_remove() -> tuple[list[str] | None, int, int, str | None]:
+        cand_lines = new_lines[:b0] + new_lines[b1:]
+        if len(file_blocks) > 1 and not any(ln.strip() for ln in cand_lines):
+            return None, 0, 0, "安全保护：撤销范围将清空多块文件，已取消自动撤销"
+        if old_text_clean != "" and not any(ln.strip() for ln in cand_lines):
+            return None, 0, 0, "安全保护：目标块范围覆盖了整个非空基线文件，已取消自动撤销"
+        return cand_lines, b1 - b0, 0, None
+
+    out_lines: list[str]
+    reverted_new = 0
+    reverted_old = 0
+
+    if old_text_clean == "" or pure_insert:
+        cand_lines, reverted_new, reverted_old, err = _pure_insert_remove()
+        if err is not None or cand_lines is None:
+            return {"ok": False, "error": err or "撤销失败"}
+        out_lines = cand_lines
+    else:
+        old_blocks = _get_baseline_blocks(resolved_main, active_mode, baseline_texts)
+        h_i1 = min(op[1] for op in hit_ops)
+        h_i2 = max(op[2] for op in hit_ops)
+        h_j1 = min(op[3] for op in hit_ops)
+        h_j2 = max(op[4] for op in hit_ops)
+        o_lo = h_i1 + 1
+        o_hi = max(o_lo, h_i2)
+        n_lo = h_j1 + 1
+        n_hi = max(n_lo, h_j2)
+
+        kind = str(blk.get("kind") or "")
+        old_same_kind = [
+            ob for ob in old_blocks
+            if str(ob.get("file") or "") == rel
+            and str(ob.get("kind") or "") == kind
+            and int(ob.get("lineEnd") or 1) >= o_lo
+            and int(ob.get("lineStart") or 1) <= o_hi
+        ]
+        new_same_kind = [
+            nb for nb in file_blocks
+            if str(nb.get("kind") or "") == kind
+            and int(nb.get("lineEnd") or 1) >= n_lo
+            and int(nb.get("lineStart") or 1) <= n_hi
+        ]
+        matched_map = _match_blocks_in_hunk(new_same_kind, old_same_kind, h_j1, h_j2, h_i1, h_i2)
+        matched_old = matched_map.get(str(blk.get("id") or ""))
+
+        if matched_old is not None:
+            o0 = max(0, int(matched_old.get("lineStart") or 1) - 1)
+            o1 = min(len(old_lines), max(o0 + 1, int(matched_old.get("lineEnd") or (o0 + 1))))
+            if new_lines[b0:b1] == old_lines[o0:o1]:
+                if blk.get("changedImages"):
+                    return {"ok": False, "error": "该块仅修改了外部图片文件，不支持从文本基线撤销"}
+                return {"ok": False, "error": "该块相对基线没有可撤销的文本改动"}
+            out_lines = new_lines[:b0] + old_lines[o0:o1] + new_lines[b1:]
+            reverted_new = b1 - b0
+            reverted_old = o1 - o0
+        elif all(b0 <= op[3] and op[4] <= b1 for op in hit_ops):
+            # Safe hunk fallback: every overlapping opcode lies strictly inside [b0, b1).
+            hit_set = set(hit_ops)
+            out_lines = []
+            for op in ops:
+                _tag, i1, i2, j1, j2 = op
+                if op in hit_set:
+                    out_lines.extend(old_lines[i1:i2])
+                    reverted_old += i2 - i1
+                    reverted_new += j2 - j1
+                else:
+                    out_lines.extend(new_lines[j1:j2])
+        else:
+            # Check if every old block in the merged hunk is already accounted for by OTHER current blocks.
+            old_all_hunk = [
+                ob for ob in old_blocks
+                if str(ob.get("file") or "") == rel
+                and ob.get("kind") != "bibliography"
+                and int(ob.get("lineEnd") or 1) >= o_lo
+                and int(ob.get("lineStart") or 1) <= o_hi
+            ]
+            other_new_hunk = [
+                nb for nb in file_blocks
+                if str(nb.get("id") or "") != str(blk.get("id") or "")
+                and int(nb.get("lineEnd") or 1) >= n_lo
+                and int(nb.get("lineStart") or 1) <= n_hi
+            ]
+            all_old_accounted = True
+            for okind in {str(ob.get("kind") or "") for ob in old_all_hunk}:
+                o_k = [ob for ob in old_all_hunk if str(ob.get("kind") or "") == okind]
+                n_k = [nb for nb in other_new_hunk if str(nb.get("kind") or "") == okind]
+                m_k = _match_blocks_in_hunk(n_k, o_k, h_j1, h_j2, h_i1, h_i2)
+                if len(m_k) < len(o_k):
+                    all_old_accounted = False
+                    break
+            if all_old_accounted:
+                cand_lines, reverted_new, reverted_old, err = _pure_insert_remove()
+                if err is not None or cand_lines is None:
+                    return {"ok": False, "error": err or "撤销失败"}
+                out_lines = cand_lines
+            else:
+                return {
+                    "ok": False,
+                    "error": "该块与相邻改动合并在同一变更区间且无法唯一定位基线块，为避免误伤相邻修改已取消自动撤销",
+                }
+
+    rebuilt = (eol.join(out_lines) + (eol if trailing_nl else "")) if out_lines else ""
+    out_bytes = (b"\xef\xbb\xbf" if has_bom else b"") + rebuilt.encode("utf-8")
+    _atomic_write_bytes(disk_file, out_bytes)
+
+    # Sync latest snapshot for this file so the revert itself is not misclassified as a new edit
+    lat_dst = _safe_snap_file(root / "latest", rel)
+    if lat_dst:
+        _atomic_write_bytes(lat_dst, out_bytes)
+
+    return {
+        "ok": True,
+        "revertedFile": rel,
+        "linesReplaced": reverted_new,
+        "linesRestored": reverted_old,
+    }

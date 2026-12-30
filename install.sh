@@ -160,7 +160,7 @@ fi
 echo "[2/3] Installing Antigravity plugin files to ${INSTALL_DIR} ..."
 mkdir -p "${INSTALL_DIR}"
 if [[ "$(cd "${REPO_ROOT}" && pwd -P)" != "$(cd "${INSTALL_DIR}" && pwd -P)" ]]; then
-  for item in plugin.json mcp_config.json hooks.json rules hooks server sidecars ui; do
+  for item in plugin.json mcp_config.json hooks.json assets rules hooks server sidecars ui; do
     if [[ -e "${REPO_ROOT}/${item}" ]]; then
       if [[ -d "${REPO_ROOT}/${item}" ]]; then
         mkdir -p "${INSTALL_DIR}/${item}"

@@ -205,7 +205,7 @@ $normDst = [System.IO.Path]::GetFullPath($InstallDir).TrimEnd('\').ToLowerInvari
 
 if ($normSrc -ne $normDst) {
     New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-    foreach ($rel in @("plugin.json", "mcp_config.json", "hooks.json", "rules", "hooks", "server", "sidecars", "ui")) {
+    foreach ($rel in @("plugin.json", "mcp_config.json", "hooks.json", "assets", "rules", "hooks", "server", "sidecars", "ui")) {
         $srcPath = Join-Path $RepoRoot $rel
         $dstPath = Join-Path $InstallDir $rel
         if (Test-Path $srcPath) {

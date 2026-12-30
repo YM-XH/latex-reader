@@ -12,8 +12,17 @@ $RepoRoot = Split-Path -Parent $PSScriptRoot
 $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 
 if (-not $Version) {
-    $pluginMeta = Get-Content -LiteralPath (Join-Path $RepoRoot "desktop\plugin\.codex-plugin\plugin.json") -Encoding UTF8 -Raw | ConvertFrom-Json
-    $Version = "v" + $pluginMeta.version
+    foreach ($rel in @("plugin.json", "desktop\plugin\.codex-plugin\plugin.json")) {
+        $metaPath = Join-Path $RepoRoot $rel
+        if (Test-Path -LiteralPath $metaPath) {
+            $pluginMeta = Get-Content -LiteralPath $metaPath -Encoding UTF8 -Raw | ConvertFrom-Json
+            if ($pluginMeta.version) {
+                $Version = "v" + $pluginMeta.version
+                break
+            }
+        }
+    }
+    if (-not $Version) { throw "Unable to determine version from plugin.json" }
 }
 if (-not $OutDir) {
     $OutDir = Join-Path $RepoRoot "dist"
@@ -86,8 +95,10 @@ try {
         "README.md",
         "Register-ChatGPT.cmd",
         "Update-Reader.cmd",
+        "assets",
         "codex",
         "desktop",
+        "docs",
         "hooks",
         "hooks.json",
         "install.ps1",

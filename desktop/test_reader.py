@@ -1,12 +1,15 @@
 """Exercise real HTTP and MCP transports without writing to an existing paper."""
+from http.client import HTTPConnection
 import subprocess
 import json
 import os
 import socket
 import sys
+import time
 from pathlib import Path
 import tempfile
 from unittest.mock import patch
+from urllib.parse import quote
 from urllib.request import Request, build_opener, ProxyHandler
 from urllib.error import HTTPError
 import reader as r
@@ -116,8 +119,8 @@ def run(tmp):
     srv = r.start()
     r.URL = 'http://127.0.0.1:'+str(srv.server_port)
     client = build_opener(ProxyHandler({}))
-    def call(name, **args):
-        body = json.dumps(dict(name='app_'+name,arguments={'tex_path':str(main),**args})).encode()
+    def call(name, tex_path=None, **args):
+        body = json.dumps(dict(name='app_'+name,arguments={'tex_path':str(tex_path or main),**args})).encode()
         req = Request(r.URL+'/api/tool',body,{'Content-Type':'application/json','Origin':r.URL})
         response = json.load(client.open(req,timeout=8))
         assert response['ok'],response
@@ -161,11 +164,140 @@ def run(tmp):
         except HTTPError as e:
             assert e.code==403
         print('Origin validation: OK')
+        # BOM consistency + app_revert_block with manual_git=True + review/otherReviews enrichment
+        bom_dir = tmp/'bom-revert-git'
+        bom_dir.mkdir()
+        (bom_dir/'.git').mkdir()
+        bom_main = bom_dir/'main.tex'
+        bom_orig = '\ufeff\\documentclass{article}\n\\begin{document}\nFirst paragraph.\n\nSecond paragraph.\n\\end{document}\n'
+        bom_main.write_bytes(bom_orig.encode('utf-8'))
+        assert r.review.main_file(bom_main, bom_dir) == bom_main
+        tok = r.begin_edit(bom_main)
+        bom_edited = bom_orig.replace('First paragraph.', 'First edited.').replace('Second paragraph.', 'Second edited.')
+        bom_main.write_bytes(bom_edited.encode('utf-8'))
+        r.finish_edit(bom_main, tok)
+        with patch.object(r.diff, '_git_repo_root', side_effect=AssertionError('Unexpected Git invocation')):
+            loaded_bom = call('load_paper', tex_path=bom_main, diff_mode='turn')
+        changed_blks = [b for b in loaded_bom['paper']['blocks'] if b.get('changed')]
+        assert len(changed_blks) == 2, changed_blks
+        assert loaded_bom['review'] and len(loaded_bom['review']['hunks']) == 2, loaded_bom['review']
+        second_blk = next(b for b in changed_blks if 'Second edited.' in (b.get('rawTex') or ''))
+        with patch.object(r.diff, '_git_repo_root', side_effect=AssertionError('Unexpected Git invocation')):
+            reverted = call('revert_block', tex_path=bom_main, block_id=second_blk['id'], diff_mode='turn', expected_raw_tex=second_blk['rawTex'])
+        assert reverted['revertedFile'] == 'main.tex'
+        assert reverted['paper']['diff']['changedCount'] == 1, reverted['paper']['diff']
+        assert reverted['review'] and len(reverted['review']['hunks']) == 1, reverted['review']
+        assert 'First paragraph.' in reverted['review']['hunks'][0]['old']
+        assert 'otherReviews' in reverted
+        assert bom_main.read_bytes().startswith(b'\xef\xbb\xbf')
+        assert 'Second paragraph.' in bom_main.read_text('utf-8')
+        first_blk = next(b for b in reverted['paper']['blocks'] if b.get('changed'))
+        with patch.object(r.diff, '_git_repo_root', side_effect=AssertionError('Unexpected Git invocation')):
+            reverted_all = call('revert_block', tex_path=bom_main, block_id=first_blk['id'], diff_mode='turn', expected_raw_tex=first_blk['rawTex'])
+        assert reverted_all['paper']['diff']['changedCount'] == 0, reverted_all['paper']['diff']
+        assert 'review' in reverted_all and 'otherReviews' in reverted_all
+        assert bom_main.read_bytes().startswith(b'\xef\xbb\xbf')
+        assert bom_main.read_text('utf-8') == bom_orig
+        print('BOM consistency, manual_git=True revert_block and enriched review: OK')
+        # Live SSE /api/events streaming with otherReviews and Connection: close (no deadlock)
+        sse_other = tmp/'sse-other'/'main.tex'
+        sse_other.parent.mkdir()
+        sse_other.write_text('\\documentclass{article}\n\\begin{document}\nOld.\n\\end{document}\n', 'utf-8')
+        other_tok = r.begin_edit(sse_other)
+        sse_other.write_text('\\documentclass{article}\n\\begin{document}\nNew.\n\\end{document}\n', 'utf-8')
+        r.finish_edit(sse_other, other_tok)
+        conn = HTTPConnection('127.0.0.1', srv.server_port, timeout=2.5)
+        try:
+            conn.request('GET', '/api/events?tex=' + quote(str(main), safe=''))
+            resp = conn.getresponse()
+            assert resp.status == 200, resp.status
+            assert 'text/event-stream' in (resp.getheader('Content-Type') or ''), resp.getheader('Content-Type')
+            assert (resp.getheader('Connection') or '').lower() == 'close', resp.getheader('Connection')
+            event_name = None
+            payload = None
+            deadline = time.monotonic() + 2.0
+            while time.monotonic() < deadline:
+                raw_line = resp.fp.readline()
+                if not raw_line:
+                    break
+                line = raw_line.decode('utf-8')
+                if line.startswith('event:'):
+                    event_name = line.split(':', 1)[1].strip()
+                elif line.startswith('data:'):
+                    payload = json.loads(line.split(':', 1)[1].strip())
+                    break
+            assert event_name == 'tick' and isinstance(payload, dict) and payload.get('ok'), (event_name, payload)
+            assert {'texPath': str(sse_other), 'name': 'sse-other/main.tex'} in (payload.get('otherReviews') or []), payload
+            assert call('check_mtime')['ok']
+        finally:
+            conn.close()
+        assert srv.daemon_threads is True
+        html_out = r.desktop_html().decode('utf-8')
+        assert 'displayReview(d.review' in html_out and 'displayOtherReviews(d.otherReviews' in html_out
+        print('SSE /api/events live tick, Connection: close, no deadlock and desktop_html revert hook: OK')
     finally:
         srv.shutdown()
         srv.server_close()
+
+def test_autostart_and_session_hook(tmp):
+    """Verify --mcp and SessionStart auto-wake the local HTTP viewer on a free port."""
+    data = tmp/'autostart-state'
+    client = build_opener(ProxyHandler({}))
+    launched_pids = []
+    def pick_free_port():
+        with socket.socket() as s:
+            s.bind(('127.0.0.1', 0))
+            return s.getsockname()[1]
+    def wait_health(port, timeout=6.0):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                resp = json.load(client.open(f'http://127.0.0.1:{port}/health', timeout=0.6))
+                if resp.get('ok') and resp.get('app') == 'ym-latex-reader-desktop':
+                    return resp
+            except Exception:
+                pass
+            time.sleep(0.1)
+        return None
+    def stop_port_owner(port):
+        if os.name == 'nt':
+            subprocess.run(
+                ['powershell.exe', '-NoProfile', '-Command',
+                 f"Get-NetTCPConnection -LocalPort {port} -State Listen -ErrorAction SilentlyContinue | ForEach-Object {{ Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }}"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8,
+            )
+    # 1. Test --mcp auto-start
+    p1 = pick_free_port()
+    env1 = dict(os.environ, LATEX_READER_DESKTOP_DATA=str(data), LATEX_READER_DESKTOP_PORT=str(p1), LATEX_READER_FORCE_AUTO_SERVER='1')
+    try:
+        with subprocess.Popen([sys.executable, '-X', 'utf8', r.__file__, '--mcp'], env=env1, stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding='utf8') as proc:
+            h = wait_health(p1)
+            assert h and h.get('version') == r.VERSION, h
+            proc.stdin.close()
+            proc.wait(timeout=8)
+        # Background viewer must STILL be alive after --mcp exits!
+        h_after = wait_health(p1, timeout=1.0)
+        assert h_after and h_after.get('ok'), 'Background viewer died when --mcp exited!'
+    finally:
+        stop_port_owner(p1)
+
+    # 2. Test SessionStart hook auto-wake
+    p2 = pick_free_port()
+    env2 = dict(os.environ, LATEX_READER_DESKTOP_DATA=str(data), LATEX_READER_DESKTOP_PORT=str(p2), LATEX_READER_FORCE_AUTO_SERVER='1')
+    hook_py = Path(r.__file__).resolve().parent / 'plugin' / 'hooks' / 'review.py'
+    try:
+        ev = json.dumps({'hook_event_name': 'SessionStart', 'cwd': str(tmp)})
+        res = subprocess.run([sys.executable, '-X', 'utf8', str(hook_py)], input=ev, env=env2, capture_output=True, encoding='utf-8', timeout=8)
+        assert res.returncode == 0, res.stderr
+        assert json.loads(res.stdout) == {}, res.stdout
+        h2 = wait_health(p2)
+        assert h2 and h2.get('version') == r.VERSION, h2
+    finally:
+        stop_port_owner(p2)
+    print('MCP --mcp auto-start, outliving stdio exit, and SessionStart hook wake: OK')
 
 if __name__=='__main__':
     with tempfile.TemporaryDirectory() as folder:
         cold_start(Path(folder))
         run(Path(folder))
+        test_autostart_and_session_hook(Path(folder))

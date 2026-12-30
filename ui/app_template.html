@@ -126,11 +126,47 @@
     .toc-item.lvl-2 { padding-left: 16px; color: var(--lr-text-2); }
     .toc-item.lvl-3 { padding-left: 26px; color: var(--lr-text-2); font-size: 11px; }
     .toc-item.lvl-2.current, .toc-item.lvl-3.current { color: var(--lr-accent); }
-    .toc-chg-dot {
-      display: inline-block; width: 6px; height: 6px; border-radius: 50%;
-      background: var(--lr-changed-text); margin-left: 6px; vertical-align: middle;
+    .toc-item .katex { font-size: 0.96em; }
+    .toc-item.has-chg,
+    .toc-item.lvl-2.has-chg,
+    .toc-item.lvl-3.has-chg {
+      color: var(--lr-changed-text);
+      font-weight: 500;
     }
-    .toc-list.diff-off .toc-chg-dot { display: none; }
+    .toc-item.current.has-chg,
+    .toc-item.lvl-2.current.has-chg,
+    .toc-item.lvl-3.current.has-chg {
+      color: var(--lr-changed-text);
+      background: color-mix(in srgb, var(--lr-changed-text) 16%, transparent);
+      font-weight: 600;
+    }
+    .toc-list.diff-off .toc-item.has-chg { color: var(--lr-text); font-weight: 400; }
+    .toc-list.diff-off .toc-item.lvl-2.has-chg,
+    .toc-list.diff-off .toc-item.lvl-3.has-chg { color: var(--lr-text-2); font-weight: 400; }
+    .toc-list.diff-off .toc-item.current.has-chg,
+    .toc-list.diff-off .toc-item.lvl-2.current.has-chg,
+    .toc-list.diff-off .toc-item.lvl-3.current.has-chg {
+      color: var(--lr-accent);
+      background: color-mix(in srgb, var(--lr-accent) 14%, transparent);
+      font-weight: 600;
+    }
+
+    .pane-resizer {
+      width: 6px; flex-shrink: 0; cursor: col-resize; position: relative;
+      background: transparent; touch-action: none; user-select: none; z-index: 6;
+      margin: 0 -2px;
+    }
+    .pane-resizer::after {
+      content: ""; position: absolute; top: 0; bottom: 0; left: 2px; width: 2px;
+      background: transparent; transition: background 0.14s ease;
+    }
+    .pane-resizer:hover::after,
+    .pane-resizer.dragging::after {
+      background: var(--lr-accent);
+    }
+    .pane-resizer.hidden { display: none; }
+    body.lr-resizing { user-select: none !important; cursor: col-resize !important; }
+    body.lr-resizing-page { user-select: none !important; cursor: ew-resize !important; }
 
     .reader-wrap {
       position: relative; flex: 1; display: flex; min-width: 0; min-height: 0;
@@ -140,8 +176,9 @@
       contain: layout style paint;
     }
     .paper-sheet {
-      max-width: 820px; margin: 0 auto; font-size: var(--lr-font-size); line-height: 1.78;
+      width: 100%; max-width: var(--lr-page-width, 840px); margin: 0 auto; font-size: var(--lr-font-size); line-height: 1.78;
     }
+    .paper-sheet.edge-hover { cursor: ew-resize; }
     .paper-title {
       font-size: 1.45em; font-weight: 700; margin: 0 0 18px; line-height: 1.35;
       padding-bottom: 10px; border-bottom: 1px solid var(--lr-border);
@@ -192,6 +229,296 @@
     .paper-sheet.diff-off .blk.is-changed { border-left-color: transparent; background: transparent; }
     .paper-sheet.diff-off .blk.has-comment.is-changed { border-left-color: var(--lr-accent); background: color-mix(in srgb, var(--lr-accent) 10%, transparent); }
     .paper-sheet.diff-off .chg-badge { display: none; }
+    .fig-chg-pill {
+      margin-left: 6px; font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 999px;
+      color: var(--lr-changed-text);
+      background: color-mix(in srgb, var(--lr-changed-text) 16%, transparent);
+      border: 1px solid color-mix(in srgb, var(--lr-changed-border) 45%, transparent);
+      white-space: nowrap;
+    }
+    .fig-preview.fig-img-changed img {
+      border-color: var(--lr-changed-border);
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--lr-changed-border) 45%, transparent);
+    }
+    .paper-sheet.diff-off .fig-chg-pill { display: none; }
+    .paper-sheet.diff-off .fig-preview.fig-img-changed img { border-color: var(--lr-border); box-shadow: none; }
+
+    /* Phase 1 & 2: Callouts (tcolorbox), TikZ, Horizontal Rules, Badges, Footnotes, Subfigures */
+    .callout-card {
+      border: 1px solid var(--lr-border);
+      border-left: 3.5px solid color-mix(in srgb, var(--callout-accent, var(--lr-accent)) 68%, #cbd5e1);
+      background: color-mix(in srgb, var(--callout-accent, var(--lr-accent)) 12%, var(--lr-bg-2));
+      border-radius: 6px; padding: 10px 13px; margin: 10px 0;
+    }
+    .callout-title {
+      font-weight: 700; font-size: 0.95em; margin-bottom: 5px;
+      color: color-mix(in srgb, var(--callout-accent, var(--lr-accent)) 52%, #e2e8f0);
+    }
+    :root[data-theme='light'] .callout-card {
+      border-left-color: var(--callout-accent, var(--lr-accent));
+      background: color-mix(in srgb, var(--callout-accent, var(--lr-accent)) 8%, var(--lr-bg-2));
+    }
+    :root[data-theme='light'] .callout-title {
+      color: var(--callout-accent, var(--lr-accent));
+    }
+    .tikz-card {
+      border: 1px solid var(--lr-border); border-radius: 6px; padding: 10px 12px;
+      margin: 10px 0; background: var(--lr-bg-2); text-align: center;
+    }
+    .tikz-card img {
+      max-width: 100%; height: auto; border-radius: 4px; background: #ffffff;
+      border: 1px solid color-mix(in srgb, var(--lr-border) 80%, transparent); padding: 4px;
+    }
+    .tikz-status {
+      font-size: 12px; color: var(--lr-text-2); padding: 12px 10px;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px;
+    }
+    .tikz-status.tikz-error {
+      color: var(--lr-danger);
+      background: color-mix(in srgb, var(--lr-danger) 8%, var(--lr-bg));
+      border: 1px dashed color-mix(in srgb, var(--lr-danger) 42%, var(--lr-border));
+      border-radius: 6px;
+    }
+    .tikz-error-actions {
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .lr-hr {
+      border: none; height: 1.5px; margin: 10px 0;
+      background: var(--hr-color, var(--lr-border)); border-radius: 2px;
+    }
+    .answer-lines {
+      display: flex; flex-direction: column; gap: 22px; margin: 12px 0 8px; padding-top: 10px;
+    }
+    .answer-line {
+      height: 0; border-bottom: 1px solid color-mix(in srgb, var(--hr-color, var(--lr-text-2)) 42%, transparent);
+    }
+    .lr-badge {
+      display: inline-block; font-size: 0.78em; font-weight: 600;
+      padding: 1px 7px; border-radius: 999px; vertical-align: 0.05em;
+      color: var(--lr-accent);
+      background: color-mix(in srgb, var(--lr-accent) 13%, transparent);
+      border: 1px solid color-mix(in srgb, var(--lr-accent) 42%, transparent);
+    }
+    .lr-circled {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 1.25em; height: 1.25em; padding: 0 2px;
+      border: 1px solid currentColor; border-radius: 999px;
+      font-size: 0.78em; line-height: 1; vertical-align: 0.06em; margin: 0 1px;
+    }
+    .lr-fbox {
+      display: inline-block; border: 1px solid var(--lr-border);
+      padding: 0 4px; border-radius: 3px; line-height: 1.45;
+    }
+    .lr-colorbox {
+      display: inline-block; padding: 0 4px; border-radius: 3px;
+      background: color-mix(in srgb, var(--lr-accent) 14%, var(--lr-bg-3));
+    }
+    .lr-parbox { display: inline-block; vertical-align: middle; max-width: 100%; }
+    .lr-dotfill {
+      display: inline-block; min-width: 2em; margin: 0 4px;
+      border-bottom: 1px dotted var(--lr-text-2); vertical-align: baseline; opacity: 0.68;
+    }
+    .lr-link { color: var(--lr-accent); text-decoration: underline; text-underline-offset: 2px; word-break: break-all; }
+    .lr-url { font-family: ui-monospace, Consolas, monospace; font-size: 0.9em; word-break: break-all; }
+    .fn-sup {
+      font-size: 0.72em; color: var(--lr-accent); font-weight: 600;
+      cursor: help; margin: 0 1px; vertical-align: super; line-height: 0;
+    }
+    .blk-footnotes {
+      margin-top: 8px; padding-top: 5px;
+      border-top: 1px solid color-mix(in srgb, var(--lr-border) 75%, transparent);
+      font-size: 0.84em; line-height: 1.5; color: var(--lr-text-2);
+    }
+    .blk-footnotes > div { margin: 2px 0; }
+    .subfig-grid {
+      display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start;
+      gap: 8px; width: 100%;
+    }
+    .subfig-item {
+      flex: 1 1 220px; min-width: 140px; text-align: center;
+    }
+    .subfig-item.has-wf {
+      min-width: 0;
+    }
+    .subfig-cap {
+      font-size: 0.86em; color: var(--lr-text-2); margin-top: 5px; line-height: 1.45;
+    }
+    table.tex-tbl td.cmid-bot, table.tex-tbl th.cmid-bot {
+      border-bottom: 1px solid color-mix(in srgb, var(--lr-text) 45%, transparent);
+    }
+    table.tex-tbl tr.rule-bot td {
+      border-bottom: 1px solid var(--lr-border);
+    }
+    .tbl-notes {
+      margin-top: 6px; font-size: 0.83em; color: var(--lr-text-2); line-height: 1.45;
+      text-align: left;
+    }
+    .algo-line {
+      display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+    }
+    .algo-left { display: flex; align-items: baseline; min-width: 0; flex: 1; }
+    .algo-ln {
+      width: 24px; flex-shrink: 0; color: var(--lr-text-2); font-size: 0.82em;
+      text-align: right; margin-right: 10px; user-select: none; opacity: 0.72;
+    }
+    .algo-code { min-width: 0; flex: 1; }
+    .algo-cmt {
+      color: var(--lr-text-2); font-style: italic; font-size: 0.88em;
+      margin-left: 12px; flex-shrink: 0; max-width: 42%; text-align: right;
+    }
+
+    /* Phase 2: PDF-grade Academic Paper Mode (uses bundled Computer Modern KaTeX_Main) */
+    .paper-header { text-align: center; margin-bottom: 20px; padding-bottom: 12px; border-bottom: 1px solid var(--lr-border); }
+    .paper-header .paper-title { margin: 0 0 8px; padding-bottom: 0; border-bottom: none; }
+    .paper-authors { font-size: 1em; font-weight: 500; color: var(--lr-text); margin: 4px 0; }
+    .paper-affils { font-size: 0.86em; color: var(--lr-text-2); font-style: italic; margin: 2px 0; }
+    .paper-date { font-size: 0.84em; color: var(--lr-text-2); margin-top: 3px; }
+    .paper-keywords {
+      margin: 10px auto 0; max-width: 92%; font-size: 0.88em; color: var(--lr-text-2);
+      text-align: left; line-height: 1.5;
+    }
+    .paper-sheet.paper-mode {
+      max-width: var(--lr-page-width, 840px);
+      padding: 26px 38px 54px;
+      border-radius: 6px;
+      border: 1px solid var(--lr-border);
+      background: var(--lr-bg-2);
+      font-family: "KaTeX_Main", "Times New Roman", "Songti SC", "SimSun", "NSimSun", "STSong", Georgia, serif;
+      line-height: 1.64;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.14);
+    }
+    :root[data-theme='light'] .paper-sheet.paper-mode {
+      background: #ffffff;
+      box-shadow: 0 2px 18px rgba(15, 23, 42, 0.08);
+    }
+    .paper-sheet.paper-mode .blk-para p {
+      text-align: justify;
+      text-justify: inter-ideograph;
+      hyphens: auto;
+    }
+    .paper-sheet.paper-mode .blk-para + .blk-para p {
+      text-indent: 1.85em;
+    }
+    .paper-sheet.paper-mode .blk-heading h1 {
+      font-size: 1.32em; border-bottom: none; padding-bottom: 0; margin-top: 6px;
+      letter-spacing: 0.01em;
+    }
+    .paper-sheet.paper-mode .blk-heading h2 { font-size: 1.15em; }
+    .paper-sheet.paper-mode .blk-heading h3 { font-size: 1.04em; }
+    .paper-sheet.paper-mode .theorem-card {
+      border: none; border-left: none; background: transparent;
+      padding: 4px 2px; margin: 10px 0; border-radius: 0;
+    }
+    .paper-sheet.paper-mode .theorem-card.thm-plain { font-style: italic; }
+    .paper-sheet.paper-mode .theorem-card.thm-plain .katex { font-style: normal; }
+    .paper-sheet.paper-mode .theorem-card .theorem-title {
+      display: inline; font-style: normal; font-weight: 700; margin-right: 0.45em;
+    }
+    .paper-sheet.paper-mode .theorem-card .theorem-title::after { content: "."; }
+    .paper-sheet.paper-mode .theorem-card .theorem-body > p:first-child { display: inline; }
+    .paper-sheet.paper-mode .theorem-card.proof .theorem-title {
+      font-style: italic; font-weight: 600;
+    }
+    .paper-sheet.paper-mode .theorem-card.proof::after {
+      content: "\25A1"; display: block; text-align: right; font-style: normal;
+      color: var(--lr-text-2); font-size: 0.92em; line-height: 1; margin-top: 2px;
+    }
+    .paper-sheet.paper-mode .abstract-card {
+      border: none; background: transparent; max-width: 90%; margin: 8px auto 14px;
+      padding: 4px 8px; font-size: 0.93em;
+    }
+    .paper-sheet.paper-mode .abstract-card .theorem-title {
+      display: block; text-align: center; font-size: 1.02em; margin-bottom: 6px;
+    }
+    .paper-sheet.paper-mode .abstract-card .theorem-title::after { content: ""; }
+    .paper-sheet.paper-mode .figure-card,
+    .paper-sheet.paper-mode .table-card {
+      border: none; background: transparent; padding: 6px 2px; margin: 14px 0;
+    }
+    .paper-sheet.paper-mode .fig-preview:not(.fig-img-changed) .fig-meta {
+      opacity: 0; height: 0; overflow: hidden; margin: 0; transition: opacity 0.15s ease;
+    }
+    .paper-sheet.paper-mode .fig-preview:hover .fig-meta,
+    .paper-sheet.paper-mode .fig-preview.fig-collapsed .fig-meta {
+      opacity: 1; height: auto; overflow: visible; margin-bottom: 3px;
+    }
+    .paper-sheet.paper-mode .algo-card {
+      border: none; border-top: 2px solid var(--lr-text); border-bottom: 2px solid var(--lr-text);
+      border-radius: 0; background: transparent; padding: 6px 2px 8px;
+    }
+    .paper-sheet.paper-mode .algo-card .card-cap {
+      text-align: left; border-bottom: 1px solid var(--lr-text); padding-bottom: 5px; margin-bottom: 6px;
+    }
+    .paper-sheet.paper-mode .algo-lines {
+      border: none; background: transparent; padding: 2px 0;
+      font-family: "KaTeX_Main", "Times New Roman", "Songti SC", "SimSun", serif;
+      font-size: 0.94em;
+    }
+    .paper-sheet.paper-mode .cite-chip.clickable,
+    .paper-sheet.paper-mode .ref-chip.clickable {
+      border-bottom-color: transparent;
+    }
+    .paper-sheet.paper-mode .cite-chip.clickable:hover,
+    .paper-sheet.paper-mode .ref-chip.clickable:hover {
+      border-bottom-color: color-mix(in srgb, var(--lr-accent) 65%, transparent);
+    }
+    .paper-sheet.paper-mode .bib-list {
+      list-style: none; padding-left: 0; counter-reset: lr-bib;
+    }
+    .paper-sheet.paper-mode .bib-list li {
+      counter-increment: lr-bib; padding-left: 2.3em; text-indent: -2.3em;
+    }
+    .paper-sheet.paper-mode .bib-list li::before {
+      content: "[" counter(lr-bib) "] "; color: var(--lr-text-2); font-weight: 500;
+    }
+
+    /* Two-column academic preview mode */
+    .paper-sheet.two-col {
+      max-width: var(--lr-page-width-twocol, 1120px);
+      column-count: 2;
+      column-gap: 30px;
+      column-rule: 1px solid color-mix(in srgb, var(--lr-border) 55%, transparent);
+    }
+    .paper-sheet.two-col .paper-header,
+    .paper-sheet.two-col .paper-title,
+    .paper-sheet.two-col .blk-figure,
+    .paper-sheet.two-col .blk-table,
+    .paper-sheet.two-col .blk-tikz {
+      column-span: all;
+    }
+    .paper-sheet.two-col .blk {
+      break-inside: avoid-column;
+    }
+
+    /* Phase 4: Offline Virtualized PDF Dual-View */
+    .pdf-pane {
+      flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0;
+      background: var(--lr-bg);
+    }
+    .pdf-pane.hidden { display: none; }
+    .pdf-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      padding: 5px 10px; border-bottom: 1px solid var(--lr-border); background: var(--lr-bg-2);
+      font-size: 12px; flex-shrink: 0;
+    }
+    .pdf-bar-grp { display: flex; align-items: center; gap: 6px; }
+    .pdf-scroller {
+      flex: 1; overflow: auto; padding: 14px 18px 48px; position: relative;
+      background: color-mix(in srgb, var(--lr-bg) 82%, #000000);
+    }
+    .pdf-stage { position: relative; margin: 0 auto; }
+    .pdf-page-slot {
+      position: absolute; left: 50%; transform: translateX(-50%);
+      background: #ffffff; box-shadow: 0 3px 14px rgba(0, 0, 0, 0.32);
+      border-radius: 2px; overflow: hidden;
+    }
+    .pdf-page-slot.synctex-ready { cursor: crosshair; }
+    .pdf-page-slot canvas { display: block; }
+    .pdf-page-badge {
+      position: absolute; right: 6px; bottom: 4px; font-size: 10px;
+      padding: 1px 5px; border-radius: 3px; background: rgba(15, 23, 42, 0.65); color: #fff;
+      pointer-events: none;
+    }
     .blk.flash, .flash { box-shadow: inset 0 0 0 2px var(--lr-accent); border-radius: 6px; }
     .blk:hover, .blk:focus-within {
       content-visibility: visible;
@@ -241,9 +568,29 @@
     .theorem-title { font-weight: 700; margin-bottom: 4px; }
     .theorem-card.proof { border-left-color: var(--lr-text-2); background: transparent; }
 
-    .figure-card, .table-card, .algo-card {
+    .figure-card, .table-card, .algo-card, .code-card {
       border: 1px solid var(--lr-border); border-radius: 6px; padding: 10px 12px;
       margin: 10px 0; background: var(--lr-bg-2);
+    }
+    .code-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      margin-bottom: 6px; font-size: 0.88em; color: var(--lr-text-2);
+    }
+    .code-lang {
+      font-family: ui-monospace, Consolas, monospace; font-size: 11px; font-weight: 600;
+      padding: 1px 6px; border-radius: 4px;
+      background: var(--lr-bg-3); color: var(--lr-accent); border: 1px solid var(--lr-border);
+    }
+    .code-pre {
+      margin: 0; padding: 8px 10px; border-radius: 4px; overflow-x: auto;
+      background: var(--lr-bg); border: 1px solid var(--lr-border);
+      font-family: ui-monospace, Consolas, monospace; font-size: 0.86em; line-height: 1.55;
+      text-align: left; white-space: pre;
+    }
+    .fig-children-box {
+      text-align: left; padding: 8px 10px; border-radius: 5px;
+      border: 1px solid color-mix(in srgb, var(--lr-border) 85%, transparent);
+      background: color-mix(in srgb, var(--lr-bg) 55%, var(--lr-bg-2));
     }
     .cover-pill {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -252,7 +599,37 @@
     }
     .card-cap { font-size: 0.92em; color: var(--lr-text); margin-top: 8px; font-weight: 500; text-align: center; }
     .fig-preview { text-align: center; }
-    .fig-preview img { max-width: 100%; max-height: 520px; border-radius: 4px; margin-top: 6px; border: 1px solid var(--lr-border); background: #fff; }
+    .fig-img-wrap, .tikz-img-wrap {
+      position: relative; display: flex; align-items: center; justify-content: center;
+      margin-top: 6px; min-height: 0;
+    }
+    .tikz-img-wrap { margin-top: 0; }
+    .fig-img-wrap.is-loading, .tikz-img-wrap.is-loading {
+      min-height: 54px; border-radius: 6px;
+      border: 1px dashed var(--lr-border);
+      background: color-mix(in srgb, var(--lr-bg-3) 65%, transparent);
+    }
+    .fig-img-wrap.is-loading::after {
+      content: "正在加载图片…"; position: absolute; font-size: 11.5px;
+      color: var(--lr-text-2); pointer-events: none;
+    }
+    .tikz-img-wrap.is-loading::after {
+      content: "正在渲染 TikZ 图形…"; position: absolute; font-size: 11.5px;
+      color: var(--lr-text-2); pointer-events: none;
+    }
+    .fig-img-wrap.is-loading img, .tikz-img-wrap.is-loading img {
+      opacity: 0; border-color: transparent !important; background: transparent !important;
+      margin-top: 0; max-height: 52px; pointer-events: none;
+    }
+    .fig-error-box {
+      width: 100%; padding: 10px 12px; border-radius: 6px;
+      border: 1px dashed color-mix(in srgb, var(--lr-danger) 45%, var(--lr-border));
+      background: color-mix(in srgb, var(--lr-danger) 8%, var(--lr-bg));
+      color: var(--lr-danger); font-size: 12px;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px;
+    }
+    .fig-error-msg { word-break: break-all; }
+    .fig-preview img { max-width: 100%; max-height: 520px; border-radius: 4px; margin-top: 0; border: 1px solid var(--lr-border); background: #fff; }
     .fig-meta { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: var(--lr-text-2); }
     table.tex-tbl {
       width: 100%; border-collapse: collapse; font-size: 0.88em; margin: 4px 0;
@@ -393,11 +770,11 @@
     .jump-back-btn.hidden { display: none; }
 
     .sel-popover {
-      position: fixed; z-index: 50; display: none;
-      background: var(--lr-accent); color: #fff; border: none; border-radius: 6px;
-      padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+      position: fixed; z-index: 50; display: none; gap: 4px; align-items: center;
+      background: var(--lr-bg-2); border: 1px solid var(--lr-accent); border-radius: 7px;
+      padding: 3px 4px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
     }
+    .sel-popover .btn.sm.hidden { display: none; }
     .empty-state {
       max-width: 560px; margin: 48px auto; padding: 20px; border: 1px dashed var(--lr-border);
       border-radius: 8px; text-align: center; color: var(--lr-text-2);
@@ -427,6 +804,24 @@
     .update-banner.hidden { display: none; }
     .update-banner-text { color: var(--lr-text); }
     .update-banner-actions { display: flex; align-items: center; gap: 6px; }
+    @media (max-width: 1019px) {
+      .comments-pane {
+        position: absolute; inset: 0 0 0 auto; z-index: 25; max-width: 88vw;
+        box-shadow: -4px 0 18px rgba(0, 0, 0, 0.28);
+      }
+      #resizerComments { display: none !important; }
+      .reader-pane { padding: 14px 14px 72px; }
+      .paper-sheet.paper-mode { padding: 18px 18px 44px; }
+    }
+    @media (max-width: 759px) {
+      .toc-pane {
+        position: absolute; inset: 0 auto 0 0; z-index: 24; max-width: 82vw;
+        box-shadow: 4px 0 18px rgba(0, 0, 0, 0.28);
+      }
+      #resizerToc { display: none !important; }
+      .reader-pane { padding: 10px 10px 72px; }
+      .paper-sheet.paper-mode { padding: 14px 12px 40px; }
+    }
   </style>
 </head>
 <body>
@@ -439,6 +834,12 @@
       <button class="btn active" id="btnAuto" title="自动检测 .tex 与批注修改并热刷新">自动</button>
       <button class="btn" id="btnFontDown">A-</button>
       <button class="btn" id="btnFontUp">A+</button>
+      <button class="btn" id="btnWidthDown" title="调窄正文页面宽度（也可直接拖动纸张左右边缘，双击恢复默认）">宽-</button>
+      <button class="btn" id="btnWidthUp" title="调宽正文页面宽度，继续点击可铺满（也可拖动边缘，双击恢复默认）">宽+</button>
+      <button class="btn active" id="btnPaperMode" title="切换类 PDF 论文纸张排版模式 / 现代紧凑视图">论文排版</button>
+      <button class="btn" id="btnTwoCol" title="切换单栏 / 双栏学术版面预览">双栏</button>
+      <button class="btn active" id="btnViewTex" title="零编译 KaTeX 源码精修视图" style="display:none;">源码</button>
+      <button class="btn" id="btnViewPdf" title="离线虚拟化编译 PDF 校对视图" style="display:none;">PDF</button>
       <button class="btn active" id="btnDiff" title="切换修改字体高亮">修改高亮 (0)</button>
       <button class="btn sm" id="btnPrevChg" title="上一处修改" style="display:none;">↑</button>
       <button class="btn sm" id="btnNextChg" title="下一处修改" style="display:none;">↓</button>
@@ -481,15 +882,35 @@
         </div>
         <div class="toc-list" id="tocList"></div>
       </aside>
+      <div class="pane-resizer" id="resizerToc" title="左右拖动调节目录宽度（双击恢复默认）"></div>
 
       <div class="reader-wrap">
         <main class="reader-pane" id="readerPane">
-          <div class="paper-sheet" id="paperSheet">
+          <div class="paper-sheet paper-mode" id="paperSheet">
             <div class="empty-state">正在连接 Antigravity LaTeX Reader…</div>
           </div>
         </main>
+        <section class="pdf-pane hidden" id="pdfPane">
+          <div class="pdf-bar">
+            <div class="pdf-bar-grp">
+              <span id="pdfPageInfo">PDF 未加载</span>
+              <span id="pdfSynctexHint" style="color:var(--lr-text-2);font-size:11px;display:none;">· 点击页面反跳 .tex 源码</span>
+            </div>
+            <div class="pdf-bar-grp">
+              <button class="btn sm" id="btnPdfZoomOut" title="缩小">-</button>
+              <span id="pdfZoomLabel" style="font-size:11px;min-width:40px;text-align:center;">适配</span>
+              <button class="btn sm" id="btnPdfZoomIn" title="放大">+</button>
+              <button class="btn sm" id="btnPdfFit" title="适配宽度">适配</button>
+              <button class="btn sm" id="btnPdfReload" title="重新加载 PDF">刷新</button>
+            </div>
+          </div>
+          <div class="pdf-scroller" id="pdfScroller">
+            <div class="pdf-stage" id="pdfStage"></div>
+          </div>
+        </section>
         <button class="jump-back-btn hidden" id="btnJumpBack" title="返回跳转前位置 (Alt+←)">← 返回原处</button>
       </div>
+      <div class="pane-resizer" id="resizerComments" title="左右拖动调节批注栏宽度（双击恢复默认）"></div>
 
       <aside class="comments-pane" id="commentsPane">
         <div class="pane-head">
@@ -507,17 +928,280 @@
     </div>
   </div>
 
-  <button class="sel-popover" id="selPopover">+ 批注选中句子</button>
+  <div class="sel-popover" id="selPopover">
+    <button class="btn sm primary" id="btnSelComment">+ 批注选中句子</button>
+    <button class="btn sm hidden" id="btnSelAsk">问 AI</button>
+    <button class="btn sm hidden" id="btnSelAttach">附到输入框</button>
+  </div>
   <div class="status-toast" id="statusToast"></div>
 
   <script>
 /*__KATEX_JS__*/
   </script>
+  <script>
+/*__MCP_EXT_APPS_JS__*/
+  </script>
   <script type="module">
 (() => {
 const initialTexParam = new URLSearchParams(window.location.search).get('tex');
+const IS_MCP_APP = Boolean(window.__LATEX_READER_MCP_APP__ && window.__McpExtApps && window.__McpExtApps.App);
+let mcpApp = null;
+let mcpCaps = {};
+let mcpReadyPromise = null;
+let mcpPendingTexPath = null;
+let lastLoadCompletedAt = 0;
+const MCP_PASSTHROUGH_SCHEMA = {
+  '~standard': {
+    version: 1,
+    vendor: 'latex-reader',
+    validate: (value) => ({ value }),
+  },
+};
+const MCP_MEDIA_CACHE_MAX = 60;
+const mcpMediaDataCache = new Map();
+const mcpMediaQueue = [];
+let mcpMediaInFlight = 0;
+let mcpMediaEpoch = 0;
+
+function setMcpMediaCache(key, dataUrl) {
+  if (mcpMediaDataCache.has(key)) mcpMediaDataCache.delete(key);
+  while (mcpMediaDataCache.size >= MCP_MEDIA_CACHE_MAX) {
+    const oldest = mcpMediaDataCache.keys().next().value;
+    if (oldest === undefined) break;
+    mcpMediaDataCache.delete(oldest);
+  }
+  mcpMediaDataCache.set(key, dataUrl);
+}
+
+function enqueueMcpMedia(taskFn, epoch = mcpMediaEpoch) {
+  return new Promise((resolve, reject) => {
+    mcpMediaQueue.push({ taskFn, resolve, reject, epoch });
+    drainMcpMediaQueue();
+  });
+}
+
+function clearStaleMcpMediaQueue() {
+  mcpMediaEpoch++;
+  while (mcpMediaQueue.length > 0) {
+    const item = mcpMediaQueue.shift();
+    try { item.resolve(null); } catch {}
+  }
+}
+
+function drainMcpMediaQueue() {
+  while (mcpMediaInFlight < 2 && mcpMediaQueue.length > 0) {
+    const item = mcpMediaQueue.shift();
+    if (item.epoch !== mcpMediaEpoch) {
+      try { item.resolve(null); } catch {}
+      continue;
+    }
+    mcpMediaInFlight++;
+    Promise.resolve()
+      .then(() => item.taskFn())
+      .then(item.resolve, item.reject)
+      .finally(() => {
+        mcpMediaInFlight--;
+        drainMcpMediaQueue();
+      });
+  }
+}
+
+let applyingThemeContrast = false;
+function ensureThemeSurfaceContrast(theme) {
+  if (applyingThemeContrast) return;
+  const mode = theme === 'light' ? 'light' : 'dark';
+  const rootStyle = document.documentElement.style;
+  const computedBg = getComputedStyle(document.documentElement).getPropertyValue('--background');
+  const rgb = parseColorRgb(computedBg);
+  const lum = rgb ? (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255 : null;
+  applyingThemeContrast = true;
+  try {
+    if (mode === 'light') {
+      if (lum === null || lum <= 0.55) {
+        rootStyle.setProperty('--background', '#fbfbfa');
+        rootStyle.setProperty('--card', '#ffffff');
+        rootStyle.setProperty('--foreground', '#1f2124');
+        rootStyle.setProperty('--border', 'rgba(15, 18, 23, 0.12)');
+      }
+    } else if (lum !== null && lum > 0.55) {
+      const seedRgb = parseColorRgb(window.__LATEX_READER_HOST_BG__);
+      const seedLum = seedRgb ? (0.2126 * seedRgb[0] + 0.7152 * seedRgb[1] + 0.0722 * seedRgb[2]) / 255 : null;
+      if (seedLum !== null && seedLum <= 0.55) {
+        rootStyle.setProperty('--background', window.__LATEX_READER_HOST_BG__);
+      } else {
+        rootStyle.setProperty('--background', '#0b0b0e');
+      }
+      rootStyle.removeProperty('--card');
+      rootStyle.removeProperty('--foreground');
+      rootStyle.removeProperty('--border');
+    }
+  } finally {
+    applyingThemeContrast = false;
+  }
+}
+
+function applyMcpHostContext(ctx) {
+  if (!ctx || !window.__McpExtApps) return;
+  try {
+    if (ctx.styles && ctx.styles.variables) {
+      if (typeof window.__McpExtApps.applyHostStyleVariables === 'function') {
+        window.__McpExtApps.applyHostStyleVariables(ctx.styles.variables);
+      }
+      const v = ctx.styles.variables;
+      if (v['--color-background-primary']) document.documentElement.style.setProperty('--background', v['--color-background-primary']);
+      if (v['--color-background-secondary']) document.documentElement.style.setProperty('--card', v['--color-background-secondary']);
+      if (v['--color-text-primary']) document.documentElement.style.setProperty('--foreground', v['--color-text-primary']);
+      if (v['--color-border-primary']) document.documentElement.style.setProperty('--border', v['--color-border-primary']);
+    }
+    if (ctx.theme) {
+      if (typeof window.__McpExtApps.applyDocumentTheme === 'function') {
+        window.__McpExtApps.applyDocumentTheme(ctx.theme);
+      }
+      const mode = ctx.theme === 'light' ? 'light' : 'dark';
+      document.documentElement.dataset.theme = mode;
+      ensureThemeSurfaceContrast(mode);
+    } else if (ctx.styles && ctx.styles.variables && ctx.styles.variables['--color-background-primary']) {
+      syncThemeModeFromBg(ctx.styles.variables['--color-background-primary']);
+    }
+  } catch {}
+}
+
+function initMcpAppBridge() {
+  if (!IS_MCP_APP) return Promise.resolve(false);
+  if (mcpReadyPromise) return mcpReadyPromise;
+  mcpReadyPromise = (async () => {
+    const { App } = window.__McpExtApps;
+    const app = new App({ name: 'LaTeX Reader', version: window.__LATEX_READER_VERSION__ || '1.5.0' }, {});
+    app.ontoolinput = (params) => {
+      const args = params && params.arguments;
+      const tp = args && (args.tex_path || args.texPath);
+      if (typeof tp === 'string' && tp.trim()) {
+        mcpPendingTexPath = tp.trim();
+      }
+    };
+    app.ontoolresult = (result) => {
+      const sc = result && result.structuredContent;
+      if (sc && sc.ok && sc.texPath) {
+        mcpPendingTexPath = sc.texPath;
+        const alreadyFresh = Boolean(
+          state.paper && state.paper.texPath === sc.texPath && (Date.now() - lastLoadCompletedAt) < 2000,
+        );
+        if (!alreadyFresh) loadPaper(sc.texPath);
+      } else if (sc && sc.ok && !sc.texPath && !state.loadedOnce && !inFlightLoad) {
+        loadPaper(mcpPendingTexPath || initialTexParam || null);
+      }
+    };
+    app.onhostcontextchanged = (ctx) => applyMcpHostContext(ctx);
+    await app.connect();
+    mcpApp = app;
+    mcpCaps = (typeof app.getHostCapabilities === 'function' ? app.getHostCapabilities() : {}) || {};
+    applyMcpHostContext(typeof app.getHostContext === 'function' ? app.getHostContext() : null);
+    updateMcpActionButtons();
+    return true;
+  })().catch(() => false);
+  return mcpReadyPromise;
+}
+
+function updateMcpActionButtons() {
+  const canMsg = Boolean(mcpApp && mcpCaps && mcpCaps.message);
+  const canCtx = Boolean(mcpApp && mcpCaps && mcpCaps.updateModelContext);
+  if (el('btnSelAsk')) el('btnSelAsk').classList.toggle('hidden', !canMsg);
+  if (el('btnSelAttach')) el('btnSelAttach').classList.toggle('hidden', !canCtx);
+  const btnAll = el('btnSendAll');
+  if (btnAll && canMsg) {
+    btnAll.textContent = '一键发给 AI 处理全部批注';
+  }
+}
+
+async function sendToMcpChat(text) {
+  if (!mcpApp || !mcpCaps || !mcpCaps.message) return false;
+  try {
+    await mcpApp.sendMessage({ role: 'user', content: [{ type: 'text', text }] });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function attachToMcpContext(label, text, description) {
+  if (!mcpApp || !mcpCaps || !mcpCaps.updateModelContext) return false;
+  try {
+    await mcpApp.updateModelContext({
+      content: [{
+        type: 'text',
+        text,
+        _meta: { 'com.google.antigravity/ui': { label, description: description || label } },
+      }],
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function toFileUri(absPath) {
+  const norm = String(absPath || '').replace(/\\/g, '/');
+  if (!norm) return '';
+  const encodeSegs = (p) => p.split('/').map((seg, idx) => {
+    if (idx === 0 && /^[A-Za-z]:$/.test(seg)) return seg;
+    return encodeURIComponent(seg);
+  }).join('/');
+  if (/^[A-Za-z]:\//.test(norm)) return `file:///${encodeSegs(norm)}`;
+  const prefixed = norm.startsWith('/') ? norm : `/${norm}`;
+  return `file://${encodeSegs(prefixed)}`;
+}
+
+async function openSourceInHostAuxPane(relFile) {
+  if (!mcpApp || !state.paper || !state.paper.paperDir) return false;
+  const sep = state.paper.paperDir.includes('\\') ? '\\' : '/';
+  const fullPath = `${state.paper.paperDir}${sep}${relFile.replace(/\//g, sep)}`;
+  const uri = toFileUri(fullPath);
+  if (!uri) return false;
+  try {
+    const res = await mcpApp.request({
+      method: 'com.google.antigravity/toggle-aux-pane',
+      params: { tabType: 'fileView', uri },
+    }, MCP_PASSTHROUGH_SCHEMA);
+    return Boolean(res && !res.isError);
+  } catch {
+    return false;
+  }
+}
+
+const MCP_MAX_CONCURRENT_CALLS = 3;
+let mcpCallsInFlight = 0;
+const mcpCallQueue = [];
+
+function runMcpToolSlot(taskFn) {
+  return new Promise((resolve, reject) => {
+    mcpCallQueue.push({ taskFn, resolve, reject });
+    drainMcpCallQueue();
+  });
+}
+
+function drainMcpCallQueue() {
+  while (mcpCallsInFlight < MCP_MAX_CONCURRENT_CALLS && mcpCallQueue.length > 0) {
+    const item = mcpCallQueue.shift();
+    mcpCallsInFlight++;
+    Promise.resolve()
+      .then(() => item.taskFn())
+      .then(item.resolve, item.reject)
+      .finally(() => {
+        mcpCallsInFlight--;
+        drainMcpCallQueue();
+      });
+  }
+}
 
 async function callTool(name, args) {
+  if (IS_MCP_APP) {
+    await initMcpAppBridge();
+    if (!mcpApp) {
+      return { structuredContent: { ok: false, error: 'MCP App 桥接未就绪' } };
+    }
+    const res = await runMcpToolSlot(() => mcpApp.callServerTool({ name, arguments: args || {} }));
+    return { structuredContent: (res && res.structuredContent) || { ok: false, error: 'Empty MCP response' } };
+  }
   const resp = await fetch('/api/tool', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -532,7 +1216,13 @@ const state = {
   recent: [],
   filter: 'open',
   autoReload: true,
-  fontSize: 15,
+  fontSize: (() => { try { const v = Number(window.localStorage.getItem('lr_font_size')); return v >= 12 && v <= 22 ? v : 15; } catch { return 15; } })(),
+  pageWidth: (() => { try { const v = window.localStorage.getItem('lr_page_width'); if (v === 'full') return 'full'; const n = Number(v); return n >= 520 && n <= 2000 ? n : null; } catch { return null; } })(),
+  tocWidth: (() => { try { const n = Number(window.localStorage.getItem('lr_toc_w')); return n >= 140 && n <= 480 ? n : 215; } catch { return 215; } })(),
+  commentsWidth: (() => { try { const n = Number(window.localStorage.getItem('lr_comments_w')); return n >= 220 && n <= 560 ? n : 295; } catch { return 295; } })(),
+  paperMode: (() => { try { return window.localStorage.getItem('lr_paper_mode') !== '0'; } catch { return true; } })(),
+  twoCol: false,
+  activeView: 'tex',
   searchQuery: '',
   searchMatchIds: [],
   searchCursor: -1,
@@ -547,6 +1237,7 @@ const state = {
   showDiff: true,
   diffCursor: -1,
   diffRev: null,
+  pdfMtimeNs: 0,
   diffMode: null,
   jumpStack: [],
   currentTocId: null,
@@ -560,7 +1251,14 @@ let lastTocJson = '';
 let tocLockUntil = 0;
 let tocLockId = null;
 let tocUserInteracting = false;
-window.addEventListener('resize', () => { lastResizeAt = Date.now(); }, { passive: true });
+let loadPaperSeq = 0;
+let inFlightLoad = null;
+let userToggledToc = false;
+let userToggledComments = false;
+window.addEventListener('resize', () => {
+  lastResizeAt = Date.now();
+  applyResponsivePaneDefaults();
+}, { passive: true });
 
 function parseColorRgb(raw) {
   if (typeof raw !== 'string') return null;
@@ -583,16 +1281,25 @@ function parseColorRgb(raw) {
 function syncThemeModeFromBg(rawBg) {
   const candidate = rawBg || getComputedStyle(document.documentElement).getPropertyValue('--background');
   const rgb = parseColorRgb(candidate);
+  let mode;
   if (!rgb) {
     const prefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
-    document.documentElement.dataset.theme = prefersLight ? 'light' : 'dark';
-    return;
+    mode = prefersLight ? 'light' : 'dark';
+  } else {
+    const lum = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
+    mode = lum > 0.55 ? 'light' : 'dark';
   }
-  const lum = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
-  document.documentElement.dataset.theme = lum > 0.55 ? 'light' : 'dark';
+  document.documentElement.dataset.theme = mode;
+  ensureThemeSurfaceContrast(mode);
 }
 
 syncThemeModeFromBg(window.__LATEX_READER_HOST_BG__);
+if (typeof MutationObserver === 'function') {
+  new MutationObserver(() => {
+    const t = document.documentElement.dataset.theme;
+    if (t === 'light' || t === 'dark') ensureThemeSurfaceContrast(t);
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+}
 const lastThemeVars = Object.create(null);
 window.addEventListener('message', (event) => {
   if (event.data?.type === 'theme-change') {
@@ -612,6 +1319,167 @@ window.addEventListener('message', (event) => {
 });
 
 const el = (id) => document.getElementById(id);
+
+function syncResizerVisibility() {
+  const rToc = el('resizerToc');
+  const rCmt = el('resizerComments');
+  const tocPane = el('tocPane');
+  const commentsPane = el('commentsPane');
+  if (rToc && tocPane) rToc.classList.toggle('hidden', tocPane.classList.contains('hidden'));
+  if (rCmt && commentsPane) rCmt.classList.toggle('hidden', commentsPane.classList.contains('hidden'));
+}
+
+function applyLayoutPreferences() {
+  document.documentElement.style.setProperty('--lr-font-size', `${state.fontSize}px`);
+  const tocPane = el('tocPane');
+  const commentsPane = el('commentsPane');
+  if (tocPane) tocPane.style.width = `${state.tocWidth}px`;
+  if (commentsPane) commentsPane.style.width = `${state.commentsWidth}px`;
+  if (state.pageWidth === 'full') {
+    document.documentElement.style.setProperty('--lr-page-width', '100%');
+    document.documentElement.style.setProperty('--lr-page-width-twocol', '100%');
+  } else if (typeof state.pageWidth === 'number') {
+    document.documentElement.style.setProperty('--lr-page-width', `${state.pageWidth}px`);
+    document.documentElement.style.setProperty('--lr-page-width-twocol', `${state.pageWidth}px`);
+  } else {
+    document.documentElement.style.removeProperty('--lr-page-width');
+    document.documentElement.style.removeProperty('--lr-page-width-twocol');
+  }
+  syncResizerVisibility();
+}
+
+function saveLayoutPreference(key, val) {
+  try {
+    if (val === null || val === undefined) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, String(val));
+  } catch {}
+}
+
+function initPaneResizers() {
+  const bindSplitter = (resizerId, paneId, side) => {
+    const handle = el(resizerId);
+    const pane = el(paneId);
+    if (!handle || !pane) return;
+    handle.addEventListener('dblclick', () => {
+      if (side === 'toc') {
+        state.tocWidth = 215;
+        saveLayoutPreference('lr_toc_w', 215);
+      } else {
+        state.commentsWidth = 295;
+        saveLayoutPreference('lr_comments_w', 295);
+      }
+      applyLayoutPreferences();
+      toast(side === 'toc' ? '目录宽度已恢复默认' : '批注栏宽度已恢复默认');
+    });
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || pane.classList.contains('hidden')) return;
+      e.preventDefault();
+      try { handle.setPointerCapture?.(e.pointerId); } catch {}
+      handle.classList.add('dragging');
+      document.body.classList.add('lr-resizing');
+      const startX = e.clientX;
+      const startW = pane.getBoundingClientRect().width;
+      const wsW = document.querySelector('.workspace')?.getBoundingClientRect().width || window.innerWidth;
+      const otherPane = el(side === 'toc' ? 'commentsPane' : 'tocPane');
+      const otherW = otherPane && !otherPane.classList.contains('hidden') ? otherPane.getBoundingClientRect().width : 0;
+      const minW = side === 'toc' ? 140 : 220;
+      const maxW = Math.max(minW, Math.min(side === 'toc' ? 480 : 560, wsW - otherW - 260));
+      const onMove = (ev) => {
+        const dx = ev.clientX - startX;
+        const nextW = Math.round(Math.max(minW, Math.min(maxW, side === 'toc' ? startW + dx : startW - dx)));
+        if (side === 'toc') state.tocWidth = nextW;
+        else state.commentsWidth = nextW;
+        pane.style.width = `${nextW}px`;
+      };
+      const onUp = () => {
+        handle.classList.remove('dragging');
+        document.body.classList.remove('lr-resizing');
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        saveLayoutPreference(side === 'toc' ? 'lr_toc_w' : 'lr_comments_w', side === 'toc' ? state.tocWidth : state.commentsWidth);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    });
+  };
+  bindSplitter('resizerToc', 'tocPane', 'toc');
+  bindSplitter('resizerComments', 'commentsPane', 'comments');
+
+  // Allow direct left/right edge dragging on #paperSheet to adjust page width smoothly
+  const sheet = el('paperSheet');
+  if (sheet) {
+    const detectEdge = (ev) => {
+      const rect = sheet.getBoundingClientRect();
+      if (rect.width < 200) return null;
+      if (Math.abs(ev.clientX - rect.left) <= 10) return 'left';
+      if (Math.abs(ev.clientX - rect.right) <= 10) return 'right';
+      return null;
+    };
+    sheet.addEventListener('pointermove', (ev) => {
+      if (document.body.classList.contains('lr-resizing-page')) return;
+      sheet.classList.toggle('edge-hover', Boolean(detectEdge(ev)));
+    });
+    sheet.addEventListener('pointerleave', () => {
+      sheet.classList.remove('edge-hover');
+    });
+    sheet.addEventListener('dblclick', (ev) => {
+      if (!detectEdge(ev)) return;
+      state.pageWidth = null;
+      saveLayoutPreference('lr_page_width', null);
+      applyLayoutPreferences();
+      toast('页面宽度已恢复默认');
+    });
+    sheet.addEventListener('pointerdown', (ev) => {
+      if (ev.button !== 0) return;
+      const edge = detectEdge(ev);
+      if (!edge) return;
+      ev.preventDefault();
+      document.body.classList.add('lr-resizing-page');
+      const startX = ev.clientX;
+      const startW = Math.round(sheet.getBoundingClientRect().width);
+      const paneRect = el('readerPane')?.getBoundingClientRect();
+      const maxAvail = Math.max(600, Math.round((paneRect ? paneRect.width : window.innerWidth) - 24));
+      const onMove = (mv) => {
+        const dx = (mv.clientX - startX) * (edge === 'right' ? 2 : -2);
+        const rawW = Math.round(Math.max(520, Math.min(Math.max(1600, maxAvail), startW + dx)));
+        state.pageWidth = rawW >= maxAvail - 16 ? 'full' : rawW;
+        applyLayoutPreferences();
+      };
+      const onUp = () => {
+        document.body.classList.remove('lr-resizing-page');
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        saveLayoutPreference('lr_page_width', state.pageWidth);
+        toast(state.pageWidth === 'full' ? '页面宽度：铺满' : `页面宽度：${state.pageWidth}px`);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    });
+  }
+}
+
+function applyResponsivePaneDefaults() {
+  const w = window.innerWidth || document.documentElement.clientWidth || 1200;
+  const commentsPane = el('commentsPane');
+  const btnComments = el('btnComments');
+  const tocPane = el('tocPane');
+  const btnToc = el('btnToc');
+  if (!userToggledComments && commentsPane && btnComments) {
+    const hideComments = w < 1020;
+    commentsPane.classList.toggle('hidden', hideComments);
+    btnComments.classList.toggle('active', !hideComments);
+  }
+  if (!userToggledToc && tocPane && btnToc) {
+    const hideToc = w < 760;
+    tocPane.classList.toggle('hidden', hideToc);
+    btnToc.classList.toggle('active', !hideToc);
+  }
+  syncResizerVisibility();
+}
 
 function toast(msg) {
   const t = el('statusToast');
@@ -672,13 +1540,263 @@ function renderKatex(tex, displayMode) {
   return html;
 }
 
-function figureUrl(rel) {
+function figureRevFor(rel) {
+  const revs = (state.paper && state.paper.figureRevs) || {};
+  return revs[rel] || '';
+}
+
+function figureUrl(rel, retryTok = 0) {
   if (!state.paper) return '';
-  return `/api/figure?tex=${encodeURIComponent(state.paper.texPath)}&rel=${encodeURIComponent(rel)}&w=1000&b=${state.figBust}`;
+  if (IS_MCP_APP) {
+    const key = `fig:${state.paper.texPath}:${rel}:${figureRevFor(rel)}:${state.figBust}`;
+    return mcpMediaDataCache.get(key) || '';
+  }
+  const rev = figureRevFor(rel);
+  const vPart = rev ? `&v=${encodeURIComponent(rev)}` : '';
+  const rPart = retryTok ? `&r=${encodeURIComponent(String(retryTok))}` : '';
+  return `/api/figure?tex=${encodeURIComponent(state.paper.texPath)}&rel=${encodeURIComponent(rel)}&w=1000${vPart}&b=${state.figBust}${rPart}`;
+}
+
+function tikzUrl(hash, retryTok = 0) {
+  if (!state.paper || !hash) return '';
+  if (IS_MCP_APP) {
+    const key = `tikz:${state.paper.texPath}:${hash}`;
+    return mcpMediaDataCache.get(key) || '';
+  }
+  const rPart = retryTok ? `&r=${encodeURIComponent(String(retryTok))}` : '';
+  return `/api/tikz?tex=${encodeURIComponent(state.paper.texPath)}&hash=${encodeURIComponent(hash)}&w=1200${rPart}`;
+}
+
+const mediaWatchdogTimers = new WeakMap();
+let mediaObserver = null;
+
+function clearMediaWatchdog(wrap) {
+  if (!wrap) return;
+  const tid = mediaWatchdogTimers.get(wrap);
+  if (tid) {
+    clearTimeout(tid);
+    mediaWatchdogTimers.delete(wrap);
+  }
+}
+
+function markMediaWrapLoaded(wrap) {
+  if (!wrap) return;
+  clearMediaWatchdog(wrap);
+  wrap.classList.remove('is-loading', 'is-error');
+}
+
+function showFigureError(wrap, rel, bid, reason = '') {
+  if (!wrap) return;
+  clearMediaWatchdog(wrap);
+  wrap.classList.remove('is-loading');
+  wrap.classList.add('is-error');
+  const reasonTxt = reason ? `（${escapeHtml(reason)}）` : '';
+  wrap.innerHTML = `<div class="fig-error-box"><span class="fig-error-msg">图片加载失败：<code>${escapeHtml(rel || '')}</code>${reasonTxt}</span><button class="btn sm" data-act="retry-fig" data-rel="${escapeHtml(rel || '')}" data-bid="${escapeHtml(bid || '')}">重试加载</button></div>`;
+}
+
+function showTikzError(wrap, hash, bid, reason = '') {
+  if (!wrap) return;
+  clearMediaWatchdog(wrap);
+  wrap.classList.remove('is-loading');
+  wrap.classList.add('is-error');
+  const reasonTxt = reason ? `：${escapeHtml(reason)}` : '（编译未就绪或请求失败）';
+  wrap.innerHTML = `<div class="tikz-status tikz-error"><span>TikZ 图形加载失败${reasonTxt}</span><div class="tikz-error-actions">${bid ? `<button class="btn sm" data-act="toggle-raw" data-bid="${escapeHtml(bid)}">查看源码</button>` : ''}${hash ? `<button class="btn sm" data-act="retry-tikz" data-hash="${escapeHtml(hash)}" data-bid="${escapeHtml(bid || '')}">重试</button>` : ''}</div></div>`;
+}
+
+function startMediaWatchdog(wrap, img, isTikz) {
+  if (!wrap || !img) return;
+  if (img.complete && img.naturalWidth > 0) {
+    markMediaWrapLoaded(wrap);
+    return;
+  }
+  if (mediaWatchdogTimers.has(wrap)) return;
+  const timeoutMs = isTikz ? 20000 : 10000;
+  const tid = setTimeout(() => {
+    mediaWatchdogTimers.delete(wrap);
+    if (!wrap.isConnected || !wrap.classList.contains('is-loading')) return;
+    if (img.complete && img.naturalWidth > 0) {
+      markMediaWrapLoaded(wrap);
+      return;
+    }
+    if (isTikz) {
+      showTikzError(wrap, wrap.dataset.tikzHash || img.dataset.tikzHash || img.dataset.mcpTikz || '', wrap.dataset.tikzBid || img.dataset.tikzBid || '', '渲染超时');
+    } else {
+      showFigureError(wrap, wrap.dataset.figRel || img.dataset.figRel || img.dataset.mcpFig || '', wrap.dataset.figBid || img.dataset.figBid || '', '加载超时');
+    }
+  }, timeoutMs);
+  mediaWatchdogTimers.set(wrap, tid);
+}
+
+function hydrateMcpFigureImg(img, forceRetry = false) {
+  if (!IS_MCP_APP || !img || !state.paper) return;
+  const wrap = img.closest('.fig-img-wrap');
+  const rel = img.dataset.mcpFig || (wrap && wrap.dataset.figRel) || '';
+  const bid = img.dataset.figBid || (wrap && wrap.dataset.figBid) || '';
+  const texPath = state.paper.texPath;
+  const rev = figureRevFor(rel);
+  const key = `fig:${texPath}:${rel}:${rev}:${state.figBust}`;
+  if (forceRetry) {
+    mcpMediaDataCache.delete(key);
+    delete img.dataset.mcpQueued;
+  }
+  if (mcpMediaDataCache.has(key)) {
+    const cached = mcpMediaDataCache.get(key);
+    img.src = cached;
+    img.removeAttribute('loading');
+    if (img.complete && img.naturalWidth > 0) markMediaWrapLoaded(wrap);
+    else startMediaWatchdog(wrap, img, false);
+    return;
+  }
+  if (img.dataset.mcpQueued === '1') return;
+  img.dataset.mcpQueued = '1';
+  const epoch = mcpMediaEpoch;
+  enqueueMcpMedia(async () => {
+    if (!img.isConnected || !state.paper || state.paper.texPath !== texPath) return;
+    const res = await callTool('app_get_figure', { tex_path: texPath, rel, w: 1000, v: rev, b: String(state.figBust) });
+    if (!img.isConnected || !state.paper || state.paper.texPath !== texPath) return;
+    const d = res && res.structuredContent;
+    if (d && d.ok && d.dataUrl) {
+      setMcpMediaCache(key, d.dataUrl);
+      img.src = d.dataUrl;
+      img.removeAttribute('loading');
+      if (img.complete && img.naturalWidth > 0) markMediaWrapLoaded(wrap);
+      else startMediaWatchdog(wrap, img, false);
+    } else {
+      showFigureError(wrap, rel, bid, (d && d.error) || '请求失败');
+    }
+  }, epoch).catch((err) => {
+    if (!wrap || !wrap.isConnected) return;
+    showFigureError(wrap, rel, bid, (err && err.message) || '请求异常');
+  });
+}
+
+function hydrateMcpTikzImg(img, forceRetry = false) {
+  if (!IS_MCP_APP || !img || !state.paper) return;
+  const wrap = img.closest('.tikz-img-wrap');
+  const h = img.dataset.mcpTikz || (wrap && wrap.dataset.tikzHash) || '';
+  const bid = img.dataset.tikzBid || (wrap && wrap.dataset.tikzBid) || '';
+  const texPath = state.paper.texPath;
+  const key = `tikz:${texPath}:${h}`;
+  if (forceRetry) {
+    mcpMediaDataCache.delete(key);
+    delete img.dataset.mcpQueued;
+  }
+  if (mcpMediaDataCache.has(key)) {
+    const cached = mcpMediaDataCache.get(key);
+    img.src = cached;
+    img.removeAttribute('loading');
+    if (img.complete && img.naturalWidth > 0) markMediaWrapLoaded(wrap);
+    else startMediaWatchdog(wrap, img, true);
+    return;
+  }
+  if (img.dataset.mcpQueued === '1') return;
+  img.dataset.mcpQueued = '1';
+  const epoch = mcpMediaEpoch;
+  enqueueMcpMedia(async () => {
+    if (!img.isConnected || !state.paper || state.paper.texPath !== texPath) return;
+    const res = await callTool('app_get_tikz', { tex_path: texPath, hash: h });
+    if (!img.isConnected || !state.paper || state.paper.texPath !== texPath) return;
+    const d = res && res.structuredContent;
+    if (d && d.ok && d.dataUrl) {
+      setMcpMediaCache(key, d.dataUrl);
+      img.src = d.dataUrl;
+      img.removeAttribute('loading');
+      if (img.complete && img.naturalWidth > 0) markMediaWrapLoaded(wrap);
+      else startMediaWatchdog(wrap, img, true);
+    } else {
+      showTikzError(wrap, h, bid, (d && d.error) || '本地无 TeX 引擎');
+    }
+  }, epoch).catch((err) => {
+    if (!wrap || !wrap.isConnected) return;
+    showTikzError(wrap, h, bid, (err && err.message) || '请求异常');
+  });
+}
+
+function ensureMediaObserver() {
+  if (mediaObserver) return mediaObserver;
+  if (typeof IntersectionObserver !== 'function') return null;
+  mediaObserver = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      const target = entry.target;
+      mediaObserver.unobserve(target);
+      if (target.tagName === 'IMG') {
+        if (target.dataset.mcpFig) hydrateMcpFigureImg(target);
+        else if (target.dataset.mcpTikz) hydrateMcpTikzImg(target);
+      } else if (target.classList.contains('fig-img-wrap')) {
+        const img = target.querySelector('img');
+        if (img) startMediaWatchdog(target, img, false);
+      } else if (target.classList.contains('tikz-img-wrap')) {
+        const img = target.querySelector('img');
+        if (img) startMediaWatchdog(target, img, true);
+      }
+    }
+  }, { root: el('readerPane'), rootMargin: '600px 0px' });
+  return mediaObserver;
+}
+
+function resetMediaObserver() {
+  if (mediaObserver) {
+    mediaObserver.disconnect();
+    mediaObserver = null;
+  }
+  clearStaleMcpMediaQueue();
+}
+
+function hydrateMcpMediaInNode(root) {
+  if (!root || !state.paper) return;
+  const obs = ensureMediaObserver();
+  if (IS_MCP_APP) {
+    for (const img of root.querySelectorAll('img[data-mcp-fig]')) {
+      const rel = img.dataset.mcpFig;
+      const rev = figureRevFor(rel);
+      const key = `fig:${state.paper.texPath}:${rel}:${rev}:${state.figBust}`;
+      if (mcpMediaDataCache.has(key)) {
+        hydrateMcpFigureImg(img);
+      } else if (obs) {
+        obs.observe(img);
+      } else {
+        hydrateMcpFigureImg(img);
+      }
+    }
+    for (const img of root.querySelectorAll('img[data-mcp-tikz]')) {
+      const h = img.dataset.mcpTikz;
+      const key = `tikz:${state.paper.texPath}:${h}`;
+      if (mcpMediaDataCache.has(key)) {
+        hydrateMcpTikzImg(img);
+      } else if (obs) {
+        obs.observe(img);
+      } else {
+        hydrateMcpTikzImg(img);
+      }
+    }
+    return;
+  }
+  for (const wrap of root.querySelectorAll('.fig-img-wrap.is-loading, .tikz-img-wrap.is-loading')) {
+    const img = wrap.querySelector('img');
+    if (!img) continue;
+    const isTikz = wrap.classList.contains('tikz-img-wrap');
+    if (img.complete && img.naturalWidth > 0) {
+      markMediaWrapLoaded(wrap);
+    } else if (img.complete && img.naturalWidth === 0 && img.getAttribute('src')) {
+      if (isTikz) showTikzError(wrap, wrap.dataset.tikzHash || '', wrap.dataset.tikzBid || '', '渲染失败或引擎不可用');
+      else showFigureError(wrap, wrap.dataset.figRel || '', wrap.dataset.figBid || '', '');
+    } else if (obs) {
+      obs.observe(wrap);
+    } else {
+      startMediaWatchdog(wrap, img, isTikz);
+    }
+  }
 }
 
 function bibDomId(key) {
   return `bib_${encodeURIComponent(String(key)).replace(/%/g, '_')}`;
+}
+
+function isUnescapedAt(str, pos) {
+  let bs = 0;
+  for (let j = pos - 1; j >= 0 && str[j] === '\\'; j--) bs++;
+  return (bs % 2) === 0;
 }
 
 function findBalancedBraceEnd(str, openIdx) {
@@ -716,6 +1834,91 @@ function replaceBalancedCmd(str, cmdName, fn) {
     pos = closeIdx + 1;
   }
   return out;
+}
+
+function replaceBalancedMultiArgCmd(str, cmdName, argCount, fn) {
+  const re = new RegExp(`\\\\${cmdName}\\*?(?:\\[[^\\]]*\\])*\\s*\\{`, 'g');
+  let out = '';
+  let pos = 0;
+  while (pos < str.length) {
+    re.lastIndex = pos;
+    const m = re.exec(str);
+    if (!m) { out += str.slice(pos); break; }
+    out += str.slice(pos, m.index);
+    let cur = m.index + m[0].length - 1;
+    const args = [];
+    let ok = true;
+    for (let k = 0; k < argCount; k++) {
+      if (k > 0) {
+        while (cur < str.length && /\s/.test(str[cur])) cur++;
+        while (str[cur] === '[') {
+          const rb = str.indexOf(']', cur + 1);
+          if (rb === -1) break;
+          cur = rb + 1;
+          while (cur < str.length && /\s/.test(str[cur])) cur++;
+        }
+      }
+      if (str[cur] !== '{') { ok = false; break; }
+      const end = findBalancedBraceEnd(str, cur);
+      if (end === -1) { ok = false; break; }
+      args.push(str.slice(cur + 1, end));
+      cur = end + 1;
+    }
+    if (!ok) {
+      out += m[0];
+      pos = m.index + m[0].length;
+      continue;
+    }
+    out += fn(...args);
+    pos = cur;
+  }
+  return out;
+}
+
+function replaceLegacyFontGroup(str) {
+  const re = /\{\\(tt|bf|it|rm|sc|em|sl)(?![A-Za-z])\s*/g;
+  let out = '';
+  let pos = 0;
+  while (pos < str.length) {
+    re.lastIndex = pos;
+    const m = re.exec(str);
+    if (!m) { out += str.slice(pos); break; }
+    if (!isUnescapedAt(str, m.index)) {
+      out += str.slice(pos, m.index + 1);
+      pos = m.index + 1;
+      continue;
+    }
+    const closeIdx = findBalancedBraceEnd(str, m.index);
+    if (closeIdx === -1) {
+      out += str.slice(pos, m.index + m[0].length);
+      pos = m.index + m[0].length;
+      continue;
+    }
+    out += str.slice(pos, m.index);
+    const cmd = m[1];
+    const inner = str.slice(m.index + m[0].length, closeIdx);
+    if (cmd === 'tt') out += `<code>${inner}</code>`;
+    else if (cmd === 'bf') out += `<strong>${inner}</strong>`;
+    else if (cmd === 'it' || cmd === 'em' || cmd === 'sl') out += `<em>${inner}</em>`;
+    else if (cmd === 'sc') out += `<span style="font-variant:small-caps;">${inner}</span>`;
+    else out += inner;
+    pos = closeIdx + 1;
+  }
+  return out;
+}
+
+function unescapeLatexUrl(escapedRaw) {
+  return String(escapedRaw || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/\\%/g, '%')
+    .replace(/\\_/g, '_')
+    .replace(/\\#/g, '#')
+    .replace(/\\&/g, '&')
+    .replace(/\\\$/g, '$')
+    .trim();
 }
 
 function formatCiteKeys(keysStr, mode) {
@@ -827,177 +2030,60 @@ function formatTypedRef(cmd, rawKeys) {
   }).join(', ');
 }
 
-function stripTextColorCmd(str) {
-  const re = /\\textcolor(?:\[[^\]]*\])?\s*\{/g;
-  let out = '';
-  let pos = 0;
-  while (pos < str.length) {
-    re.lastIndex = pos;
-    const m = re.exec(str);
-    if (!m) { out += str.slice(pos); break; }
-    out += str.slice(pos, m.index);
-    const cEnd = findBalancedBraceEnd(str, m.index + m[0].length - 1);
-    if (cEnd === -1) { out += m[0]; pos = m.index + m[0].length; continue; }
-    let bodyStart = cEnd + 1;
-    while (bodyStart < str.length && /\s/.test(str[bodyStart])) bodyStart++;
-    if (str[bodyStart] === '{') {
-      const bEnd = findBalancedBraceEnd(str, bodyStart);
-      if (bEnd !== -1) {
-        out += str.slice(bodyStart + 1, bEnd);
-        pos = bEnd + 1;
-        continue;
-      }
-    }
-    pos = cEnd + 1;
-  }
-  return out;
-}
-
-function formatTextSegment(rawSeg) {
+function resolveTypedRefPlain(cmd, rawKeys) {
   const labels = (state.paper && state.paper.labels) || {};
-  const labelPages = (state.paper && state.paper.labelPages) || {};
-  const labelNames = (state.paper && state.paper.labelNames) || {};
-  let s = escapeHtml(rawSeg);
-
-  s = s.replace(/\\%/g, '%').replace(/\\_/g, '_').replace(/\\&amp;/g, '&amp;').replace(/\\#/g, '#').replace(/\\\$/g, '$');
-  s = s.replace(/~/g, '&nbsp;').replace(/---/g, '—').replace(/--/g, '–');
-  s = s.replace(/\\qquad\b/g, '&emsp;&emsp;').replace(/\\quad\b/g, '&emsp;');
-  s = s.replace(/\\(?:par|newline)\b(?:\{\})?\s*|\\linebreak\b(?:\[[^\]]*\])?\s*/g, '<br/>');
-  s = s.replace(/\\label\{[^}]*\}/g, '');
-
-  // Citations
-  s = s.replace(/\\citeauthor\*?(?:\[[^\]]*\])*\{([^}]+)\}/g, (_, k) => formatCiteKeys(k, 'author'));
-  s = s.replace(/\\citeyear\*?(?:\[[^\]]*\])*\{([^}]+)\}/g, (_, k) => formatCiteKeys(k, 'year'));
-  s = s.replace(/\\(?:citet|textcite)\*?(?:\[[^\]]*\])*\{([^}]+)\}/g, (_, k) => formatCiteKeys(k, 'text'));
-  s = s.replace(/\\(?:cite|citep|autocite|parencite)\*?(?:\[[^\]]*\])*\{([^}]+)\}/g, (_, k) => formatCiteKeys(k, 'paren'));
-
-  // References (handle nested braces inside \hyperref[label]{...}, starred variants, and multi-key \cref)
-  s = replaceBalancedCmd(s, 'hyperref', (inner, optLabel) => formatRefChip(optLabel.trim(), inner));
-  s = s.replace(/\\eqref\*?\{([^}]+)\}/g, (_, rawK) => {
-    const k = rawK.trim();
+  const labelTypes = (state.paper && state.paper.labelTypes) || {};
+  const isCjk = Boolean(state.paper && state.paper.isCjk);
+  const cap = cmd === 'Cref' || cmd === 'autoref';
+  const keys = rawKeys.split(',').map((x) => x.trim()).filter(Boolean);
+  if (!keys.length) return '';
+  const enNames = {
+    equation: cap ? 'Eq.' : 'eq.', figure: cap ? 'Figure' : 'fig.', table: cap ? 'Table' : 'table',
+    algorithm: cap ? 'Algorithm' : 'algorithm', chapter: cap ? 'Chapter' : 'chapter',
+    section: cap ? 'Section' : 'section', subsection: cap ? 'Section' : 'section',
+    subsubsection: cap ? 'Section' : 'section', appendix: cap ? 'Appendix' : 'appendix',
+    theorem: cap ? 'Theorem' : 'theorem', lemma: cap ? 'Lemma' : 'lemma',
+    proposition: cap ? 'Proposition' : 'proposition', corollary: cap ? 'Corollary' : 'corollary',
+    definition: cap ? 'Definition' : 'definition', assumption: cap ? 'Assumption' : 'assumption',
+    remark: cap ? 'Remark' : 'remark', example: cap ? 'Example' : 'example',
+    claim: cap ? 'Claim' : 'claim', fact: cap ? 'Fact' : 'fact',
+    conjecture: cap ? 'Conjecture' : 'conjecture', observation: cap ? 'Observation' : 'observation',
+    property: cap ? 'Property' : 'property', problem: cap ? 'Problem' : 'problem', item: cap ? 'Item' : 'item',
+  };
+  const zhNames = {
+    equation: '式', figure: '图', table: '表', algorithm: '算法', chapter: '第', section: '第',
+    subsection: '第', subsubsection: '第', appendix: '附录', theorem: '定理', lemma: '引理',
+    proposition: '命题', corollary: '推论', definition: '定义', assumption: '假设', remark: '注',
+    example: '例', claim: '断言', fact: '事实', conjecture: '猜想', observation: '观察',
+    property: '性质', problem: '问题', item: '条目',
+  };
+  let prevType = '';
+  return keys.map((k, idx) => {
     const val = labels[k];
-    const disp = val ? ((val.startsWith('(') && val.endsWith(')')) ? val : `(${val})`) : `(${k})`;
-    return formatRefChip(k, escapeHtml(disp));
-  });
-  s = s.replace(/\\ref\*?\{([^}]+)\}/g, (_, rawK) => {
-    const k = rawK.trim();
-    return formatRefChip(k, escapeHtml(labels[k] || k));
-  });
-  s = s.replace(/\\pageref\*?\{([^}]+)\}/g, (_, rawK) => {
-    const k = rawK.trim();
-    return formatRefChip(k, escapeHtml(labelPages[k] || '?'));
-  });
-  s = s.replace(/\\nameref\*?\{([^}]+)\}/g, (_, rawK) => {
-    const k = rawK.trim();
-    return formatRefChip(k, escapeHtml(labelNames[k] || labels[k] || k));
-  });
-  s = s.replace(/\\(autoref|cref|Cref)\*?\{([^}]+)\}/g, (_, cmd, rawKeys) => formatTypedRef(cmd, rawKeys));
-
-  // Nested formatting commands using balanced braces
-  for (let pass = 0; pass < 3; pass++) {
-    s = stripTextColorCmd(s);
-    s = replaceBalancedCmd(s, 'textbf', (inner) => `<strong>${inner}</strong>`);
-    s = replaceBalancedCmd(s, 'emph', (inner) => `<em>${inner}</em>`);
-    s = replaceBalancedCmd(s, 'textit', (inner) => `<em>${inner}</em>`);
-    s = replaceBalancedCmd(s, 'texttt', (inner) => `<code>${inner}</code>`);
-    s = replaceBalancedCmd(s, 'underline', (inner) => `<u>${inner}</u>`);
-    s = replaceBalancedCmd(s, 'textsc', (inner) => `<span style="font-variant:small-caps;">${inner}</span>`);
-    s = replaceBalancedCmd(s, 'textrm', (inner) => inner);
-    s = replaceBalancedCmd(s, 'textsf', (inner) => inner);
-    s = replaceBalancedCmd(s, 'textup', (inner) => inner);
-    s = replaceBalancedCmd(s, 'textnormal', (inner) => inner);
-    s = replaceBalancedCmd(s, 'textmd', (inner) => inner);
-    s = replaceBalancedCmd(s, 'text', (inner) => inner);
-    s = replaceBalancedCmd(s, 'mbox', (inner) => inner);
-    s = replaceBalancedCmd(s, 'hbox', (inner) => inner);
-    s = replaceBalancedCmd(s, 'footnote', (inner) => `<span class="cite-chip">注: ${inner}</span>`);
-  }
-
-  // Residual formatting switches
-  s = s.replace(/\\(?:zihao|linespread|color)(?:\[[^\]]*\])?\{[^}]*\}/g, '');
-  s = s.replace(/\\(?:noindent|centering|selectfont|bfseries|mdseries|ynhei|ynsong|ynarial|ynli|ynxin|normalsize|small|large|Large|footnotesize|scriptsize|tiny)\b\s*/g, '');
-  s = s.replace(/\n/g, '<br/>');
-  return s;
+    const rtype = (labelTypes[k] || '').toLowerCase();
+    if (!val) return k;
+    const eqVal = (val.startsWith('(') && val.endsWith(')')) ? val : `(${val})`;
+    let disp = rtype === 'equation' ? eqVal : val;
+    if (rtype && (idx === 0 || rtype !== prevType)) {
+      if (isCjk) {
+        if (rtype === 'chapter') disp = `第 ${val} 章`;
+        else if (rtype === 'section' || rtype === 'subsection' || rtype === 'subsubsection') disp = `第 ${val} 节`;
+        else if (zhNames[rtype]) disp = `${zhNames[rtype]} ${disp}`;
+      } else if (enNames[rtype]) {
+        disp = `${enNames[rtype]} ${disp}`;
+      }
+    }
+    prevType = rtype;
+    return disp;
+  }).join(', ');
 }
 
-function renderInlineLatex(text) {
-  if (!text) return '';
-  const mathHtml = [];
-  let tokenized = '';
-  let i = 0;
-  const n = text.length;
-  let textStart = 0;
-
-  while (i < n) {
-    if (text[i] === '\\' && text[i + 1] === '(') {
-      if (i > textStart) tokenized += text.slice(textStart, i);
-      const end = text.indexOf('\\)', i + 2);
-      if (end !== -1) {
-        const idx = mathHtml.length;
-        mathHtml.push(renderKatex(text.slice(i + 2, end), false));
-        tokenized += `\uE000M${idx}\uE001`;
-        i = end + 2;
-        textStart = i;
-        continue;
-      }
-    }
-    if (text[i] === '\\' && text[i + 1] === '[') {
-      if (i > textStart) tokenized += text.slice(textStart, i);
-      const end = text.indexOf('\\]', i + 2);
-      if (end !== -1) {
-        const idx = mathHtml.length;
-        mathHtml.push(renderKatex(text.slice(i + 2, end), true));
-        tokenized += `\uE000M${idx}\uE001`;
-        i = end + 2;
-        textStart = i;
-        continue;
-      }
-    }
-    if (text[i] === '$' && (i === 0 || text[i - 1] !== '\\')) {
-      if (text[i + 1] === '$') {
-        if (i > textStart) tokenized += text.slice(textStart, i);
-        let end = i + 2;
-        while (end < n - 1) {
-          if (text[end] === '$' && text[end + 1] === '$' && text[end - 1] !== '\\') break;
-          end++;
-        }
-        if (end < n - 1) {
-          const idx = mathHtml.length;
-          mathHtml.push(renderKatex(text.slice(i + 2, end), true));
-          tokenized += `\uE000M${idx}\uE001`;
-          i = end + 2;
-          textStart = i;
-          continue;
-        }
-      } else {
-        if (i > textStart) tokenized += text.slice(textStart, i);
-        let end = i + 1;
-        while (end < n) {
-          if (text[end] === '$' && text[end - 1] !== '\\') break;
-          end++;
-        }
-        if (end < n) {
-          const idx = mathHtml.length;
-          mathHtml.push(renderKatex(text.slice(i + 1, end), false));
-          tokenized += `\uE000M${idx}\uE001`;
-          i = end + 1;
-          textStart = i;
-          continue;
-        }
-      }
-    }
-    if (text[i] === '\\') { i += 2; continue; }
-    i++;
-  }
-  if (textStart < n) tokenized += text.slice(textStart);
-
-  const formatted = formatTextSegment(tokenized);
-  const restored = formatted.replace(/\uE000M(\d+)\uE001/g, (_, idx) => mathHtml[Number(idx)] || '');
-  if (!restored.includes('\uE002') && !restored.includes('\uE003')) return restored;
+function applyDiffHighlightSpans(str) {
+  if (!str || (!str.includes('\uE002') && !str.includes('\uE003'))) return str;
   let out = '';
   let inChg = false;
-  for (let idx = 0; idx < restored.length; idx++) {
-    const ch = restored[idx];
+  for (let idx = 0; idx < str.length; idx++) {
+    const ch = str[idx];
     if (ch === '\uE002') {
       if (!inChg) {
         out += '<span class="lr-chg">';
@@ -1014,6 +2100,323 @@ function renderInlineLatex(text) {
   }
   if (inChg) out += '</span>';
   return out;
+}
+
+function formatTextSegment(rawSeg, mathRaw, opts = {}) {
+  const interactive = opts.interactive !== false;
+  const allowLineBreaks = opts.allowLineBreaks !== false;
+  const labels = (state.paper && state.paper.labels) || {};
+  const labelPages = (state.paper && state.paper.labelPages) || {};
+  const labelNames = (state.paper && state.paper.labelNames) || {};
+  let s = escapeHtml(rawSeg);
+
+  // Protect URLs/hrefs BEFORE ~, --, \\ conversions so URLs are never mangled
+  const linkTokens = [];
+  const restoreLinkTokens = (str) => str
+    .replace(/\uE004L(\d+)\uE005/g, (_, idx) => linkTokens[Number(idx)] || '')
+    .replace(/\uE004H(\d+)\uE005/g, (_, idx) => linkTokens[Number(idx)] || '')
+    .replace(/\uE004E\uE005/g, '</a>');
+  const stripLinkTokensPlain = (str) => str
+    .replace(/\uE004L(\d+)\uE005/g, (_, idx) => (linkTokens[Number(idx)] || '').replace(/<[^>]+>/g, ''))
+    .replace(/\uE004H(\d+)\uE005/g, '')
+    .replace(/\uE004E\uE005/g, '');
+
+  s = replaceBalancedCmd(s, 'url', (rawUrl) => {
+    const clean = unescapeLatexUrl(rawUrl);
+    const safeUrl = /^(?:https?:\/\/|mailto:)/i.test(clean);
+    const html = (interactive && safeUrl)
+      ? `<a class="lr-link" href="${escapeHtml(clean)}" target="_blank" rel="noopener noreferrer">${escapeHtml(clean)}</a>`
+      : `<code class="lr-url">${escapeHtml(clean)}</code>`;
+    const idx = linkTokens.length;
+    linkTokens.push(html);
+    return `\uE004L${idx}\uE005`;
+  });
+  s = replaceBalancedMultiArgCmd(s, 'href', 2, (rawUrl, label) => {
+    const clean = unescapeLatexUrl(rawUrl);
+    const safeUrl = /^(?:https?:\/\/|mailto:)/i.test(clean);
+    if (interactive && safeUrl) {
+      const idx = linkTokens.length;
+      linkTokens.push(`<a class="lr-link" href="${escapeHtml(clean)}" target="_blank" rel="noopener noreferrer">`);
+      return `\uE004H${idx}\uE005${label}\uE004E\uE005`;
+    }
+    return label;
+  });
+
+  // Explicit prose linebreaks \\ and \\[length] (outside math) BEFORE single-backslash escapes
+  s = s.replace(/\\\\\*?(?:\[[^\]]*\])?[ \t]*\n?/g, allowLineBreaks ? '<br/>' : ' ');
+
+  // Escaped characters, symbols & spacing
+  s = s.replace(/\\%/g, '%').replace(/\\_/g, '_').replace(/\\&amp;/g, '&amp;').replace(/\\#/g, '#').replace(/\\\$/g, '$');
+  s = s.replace(/~/g, '&nbsp;').replace(/---/g, '—').replace(/--/g, '–');
+  s = s.replace(/\\qquad(?![A-Za-z])/g, '&emsp;&emsp;').replace(/\\quad(?![A-Za-z])/g, '&emsp;');
+  s = s.replace(/\\dotfill(?![A-Za-z])(?:\{\})?/g, allowLineBreaks ? '<span class="lr-dotfill" aria-hidden="true"></span>' : ' ');
+  s = s.replace(/\\nolinebreak(?![A-Za-z])(?:\[[^\]]*\])?/g, '').replace(/\\allowbreak(?![A-Za-z])(?:\{\})?/g, '');
+  s = s.replace(/\\LaTeX(?![A-Za-z])(?:\{\})?/g, 'LaTeX').replace(/\\TeX(?![A-Za-z])(?:\{\})?/g, 'TeX');
+  s = s.replace(/\\copyright(?![A-Za-z])(?:\{\})?/g, '©').replace(/\\textregistered(?![A-Za-z])(?:\{\})?/g, '®');
+  s = s.replace(/\\checkmark(?![A-Za-z])(?:\{\})?/g, '✓');
+  s = s.replace(/\\S(?![A-Za-z])(?:\{\})?/g, '§').replace(/\\P(?![A-Za-z])(?:\{\})?/g, '¶');
+  s = s.replace(/\\dag(?![A-Za-z])(?:\{\})?/g, '†').replace(/\\ddag(?![A-Za-z])(?:\{\})?/g, '‡');
+  s = s.replace(/\\textasciitilde(?![A-Za-z])(?:\{\})?/g, '~').replace(/\\textbar(?![A-Za-z])(?:\{\})?/g, '|');
+  s = s.replace(/\\(?:par|newline)\b(?:\{\})?\s*|\\linebreak\b(?:\[[^\]]*\])?\s*/g, allowLineBreaks ? '<br/>' : ' ');
+  s = s.replace(/\\label\{[^}]*\}/g, '');
+
+  // Citations
+  if (interactive) {
+    s = s.replace(/\\citeauthor\*?(?:\[[^\]]*\])*\{([^}]+)\}/g, (_, k) => formatCiteKeys(k, 'author'));
+    s = s.replace(/\\citeyear\*?(?:\[[^\]]*\])*\{([^}]+)\}/g, (_, k) => formatCiteKeys(k, 'year'));
+    s = s.replace(/\\(?:citet|textcite)\*?(?:\[[^\]]*\])*\{([^}]+)\}/g, (_, k) => formatCiteKeys(k, 'text'));
+    s = s.replace(/\\(?:cite|citep|autocite|parencite)\*?(?:\[[^\]]*\])*\{([^}]+)\}/g, (_, k) => formatCiteKeys(k, 'paren'));
+  } else {
+    s = s.replace(/\\(?:citeauthor|citeyear|citet|textcite|cite|citep|autocite|parencite)\*?(?:\[[^\]]*\])*\{([^}]+)\}/g, (_, k) => {
+      const bib = (state.paper && state.paper.bib) || {};
+      return k.split(',').map((x) => {
+        const e = bib[x.trim()];
+        return e ? `${e.author}${e.year ? ', ' + e.year : ''}` : x.trim();
+      }).join('; ');
+    });
+  }
+
+  // References
+  if (interactive) {
+    s = replaceBalancedCmd(s, 'hyperref', (inner, optLabel) => formatRefChip(optLabel.trim(), inner));
+    s = s.replace(/\\eqref\*?\{([^}]+)\}/g, (_, rawK) => {
+      const k = rawK.trim();
+      const val = labels[k];
+      const disp = val ? ((val.startsWith('(') && val.endsWith(')')) ? val : `(${val})`) : `(${k})`;
+      return formatRefChip(k, escapeHtml(disp));
+    });
+    s = s.replace(/\\ref\*?\{([^}]+)\}/g, (_, rawK) => {
+      const k = rawK.trim();
+      return formatRefChip(k, escapeHtml(labels[k] || k));
+    });
+    s = s.replace(/\\pageref\*?\{([^}]+)\}/g, (_, rawK) => {
+      const k = rawK.trim();
+      return formatRefChip(k, escapeHtml(labelPages[k] || '?'));
+    });
+    s = s.replace(/\\nameref\*?\{([^}]+)\}/g, (_, rawK) => {
+      const k = rawK.trim();
+      return formatRefChip(k, escapeHtml(labelNames[k] || labels[k] || k));
+    });
+    s = s.replace(/\\(autoref|cref|Cref)\*?\{([^}]+)\}/g, (_, cmd, rawKeys) => formatTypedRef(cmd, rawKeys));
+  } else {
+    s = replaceBalancedCmd(s, 'hyperref', (inner) => inner);
+    s = s.replace(/\\eqref\*?\{([^}]+)\}/g, (_, rawK) => {
+      const k = rawK.trim();
+      const val = labels[k];
+      return escapeHtml(val ? ((val.startsWith('(') && val.endsWith(')')) ? val : `(${val})`) : `(${k})`);
+    });
+    s = s.replace(/\\ref\*?\{([^}]+)\}/g, (_, rawK) => escapeHtml(labels[rawK.trim()] || rawK.trim()));
+    s = s.replace(/\\pageref\*?\{([^}]+)\}/g, (_, rawK) => escapeHtml(labelPages[rawK.trim()] || '?'));
+    s = s.replace(/\\nameref\*?\{([^}]+)\}/g, (_, rawK) => escapeHtml(labelNames[rawK.trim()] || labels[rawK.trim()] || rawK.trim()));
+    s = s.replace(/\\(autoref|cref|Cref)\*?\{([^}]+)\}/g, (_, cmd, rawKeys) => escapeHtml(resolveTypedRefPlain(cmd, rawKeys)));
+  }
+
+  // Nested formatting commands using balanced braces
+  for (let pass = 0; pass < 3; pass++) {
+    s = replaceBalancedMultiArgCmd(s, 'texorpdfstring', 2, (texPart) => texPart);
+    s = replaceBalancedMultiArgCmd(s, 'textcolor', 2, (_c, inner) => inner);
+    s = replaceBalancedMultiArgCmd(s, 'fcolorbox', 3, (_b, _c, inner) => `<span class="lr-fbox lr-colorbox">${inner}</span>`);
+    s = replaceBalancedMultiArgCmd(s, 'colorbox', 2, (_c, inner) => `<span class="lr-colorbox">${inner}</span>`);
+    s = replaceBalancedMultiArgCmd(s, 'parbox', 2, (_w, inner) => `<span class="lr-parbox">${inner}</span>`);
+    s = replaceBalancedCmd(s, 'fbox', (inner) => `<span class="lr-fbox">${inner}</span>`);
+    s = replaceBalancedCmd(s, 'framebox', (inner) => `<span class="lr-fbox">${inner}</span>`);
+    s = replaceBalancedCmd(s, 'makebox', (inner) => `<span>${inner}</span>`);
+    s = replaceBalancedCmd(s, 'textsuperscript', (inner) => `<sup>${inner}</sup>`);
+    s = replaceBalancedCmd(s, 'textsubscript', (inner) => `<sub>${inner}</sub>`);
+    s = replaceBalancedCmd(s, 'textcircled', (inner) => `<span class="lr-circled">${inner}</span>`);
+    s = replaceBalancedCmd(s, 'textbf', (inner) => `<strong>${inner}</strong>`);
+    s = replaceBalancedCmd(s, 'emph', (inner) => `<em>${inner}</em>`);
+    s = replaceBalancedCmd(s, 'textit', (inner) => `<em>${inner}</em>`);
+    s = replaceBalancedCmd(s, 'texttt', (inner) => `<code>${inner}</code>`);
+    s = replaceBalancedCmd(s, 'underline', (inner) => `<u>${inner}</u>`);
+    s = replaceBalancedCmd(s, 'textsc', (inner) => `<span style="font-variant:small-caps;">${inner}</span>`);
+    s = replaceBalancedCmd(s, 'textrm', (inner) => inner);
+    s = replaceBalancedCmd(s, 'textsf', (inner) => inner);
+    s = replaceBalancedCmd(s, 'textup', (inner) => inner);
+    s = replaceBalancedCmd(s, 'textnormal', (inner) => inner);
+    s = replaceBalancedCmd(s, 'textmd', (inner) => inner);
+    s = replaceBalancedCmd(s, 'text', (inner) => inner);
+    s = replaceBalancedCmd(s, 'mbox', (inner) => inner);
+    s = replaceBalancedCmd(s, 'hbox', (inner) => inner);
+    s = replaceBalancedCmd(s, 'lrbadge', (inner) => `<span class="lr-badge">${inner}</span>`);
+    s = replaceLegacyFontGroup(s);
+  }
+
+  // Extract footnotes AFTER all nested formatting passes are complete
+  const fnStartIdx = Array.isArray(activeFootnoteCollector) ? activeFootnoteCollector.length : -1;
+  s = replaceBalancedCmd(s, 'footnote', (inner) => {
+    if (!interactive) return '';
+    const cleanedInner = inner
+      .replace(/\\\{/g, '{')
+      .replace(/\\\}/g, '}')
+      .replace(/\\textbackslash(?![A-Za-z])(?:\{\})?/g, '\\');
+    if (Array.isArray(activeFootnoteCollector)) {
+      const num = activeFootnoteCollector.length + 1;
+      const plainTip = stripLinkTokensPlain(cleanedInner)
+        .replace(/<[^>]+>/g, '')
+        .replace(/&nbsp;/g, ' ')
+        .replace(/&emsp;/g, ' ')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/\uE000M(\d+)\uE001/g, (_, mIdx) => (mathRaw && mathRaw[Number(mIdx)]) || '')
+        .replace(/[\uE002\uE003]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      activeFootnoteCollector.push(restoreLinkTokens(cleanedInner));
+      return `<sup class="fn-sup" title="${escapeHtml(plainTip)}">${num}</sup>`;
+    }
+    return `<span class="cite-chip">注: ${restoreLinkTokens(cleanedInner)}</span>`;
+  });
+
+  // Residual formatting switches & escaped braces
+  s = s.replace(/\\(?:zihao|linespread|color)(?:\[[^\]]*\])?\{[^}]*\}/g, '');
+  s = s.replace(/\\(?:noindent|centering|selectfont|bfseries|mdseries|normalfont|ynhei|ynsong|ynarial|ynli|ynxin|normalsize|small|large|Large|LARGE|huge|Huge|footnotesize|scriptsize|tiny)(?![A-Za-z])\s*/g, '');
+  s = s.replace(/\\\{/g, '{').replace(/\\\}/g, '}').replace(/\\textbackslash(?![A-Za-z])(?:\{\})?/g, '\\');
+  s = restoreLinkTokens(s);
+  s = s.replace(/\n/g, allowLineBreaks ? '<br/>' : ' ');
+  return { html: s, fnStartIdx };
+}
+
+let activeFootnoteCollector = null;
+function renderInlineWithFootnotes(text) {
+  const notes = [];
+  const prev = activeFootnoteCollector;
+  activeFootnoteCollector = notes;
+  let html = '';
+  try {
+    html = renderInlineLatex(text);
+  } finally {
+    activeFootnoteCollector = prev;
+  }
+  return { html, notes };
+}
+
+function renderFootnoteList(notes) {
+  if (!notes || !notes.length) return '';
+  return `<div class="blk-footnotes">${notes.map((n, i) => `<div><sup>${i + 1}</sup> ${n}</div>`).join('')}</div>`;
+}
+
+function scanInlineMathTokens(text) {
+  const mathHtml = [];
+  const mathRaw = [];
+  let tokenized = '';
+  let i = 0;
+  const n = text.length;
+  let textStart = 0;
+
+  const pushMath = (rawSlice, isDisplay) => {
+    const hasChg = rawSlice.includes('\uE002') || rawSlice.includes('\uE003');
+    const cleanMath = stripDiffMarkers(rawSlice);
+    const kHtml = renderKatex(cleanMath, isDisplay);
+    const idx = mathHtml.length;
+    mathHtml.push(hasChg ? `<span class="lr-chg">${kHtml}</span>` : kHtml);
+    mathRaw.push(cleanMath);
+    tokenized += `\uE000M${idx}\uE001`;
+  };
+
+  while (i < n) {
+    if (text[i] === '\\' && text[i + 1] === '(' && isUnescapedAt(text, i)) {
+      let end = text.indexOf('\\)', i + 2);
+      while (end !== -1 && !isUnescapedAt(text, end)) {
+        end = text.indexOf('\\)', end + 2);
+      }
+      if (end !== -1) {
+        if (i > textStart) tokenized += text.slice(textStart, i);
+        pushMath(text.slice(i + 2, end), false);
+        i = end + 2;
+        textStart = i;
+        continue;
+      }
+    }
+    if (text[i] === '\\' && text[i + 1] === '[' && isUnescapedAt(text, i)) {
+      let end = text.indexOf('\\]', i + 2);
+      while (end !== -1 && !isUnescapedAt(text, end)) {
+        end = text.indexOf('\\]', end + 2);
+      }
+      if (end !== -1) {
+        if (i > textStart) tokenized += text.slice(textStart, i);
+        pushMath(text.slice(i + 2, end), true);
+        i = end + 2;
+        textStart = i;
+        continue;
+      }
+    }
+    if (text[i] === '$' && isUnescapedAt(text, i)) {
+      if (text[i + 1] === '$') {
+        let end = i + 2;
+        while (end < n - 1) {
+          if (text[end] === '$' && text[end + 1] === '$' && isUnescapedAt(text, end)) break;
+          end++;
+        }
+        if (end < n - 1) {
+          if (i > textStart) tokenized += text.slice(textStart, i);
+          pushMath(text.slice(i + 2, end), true);
+          i = end + 2;
+          textStart = i;
+          continue;
+        }
+      } else {
+        let end = i + 1;
+        while (end < n) {
+          if (text[end] === '$' && isUnescapedAt(text, end)) break;
+          end++;
+        }
+        if (end < n) {
+          if (i > textStart) tokenized += text.slice(textStart, i);
+          pushMath(text.slice(i + 1, end), false);
+          i = end + 1;
+          textStart = i;
+          continue;
+        }
+      }
+    }
+    if (text[i] === '\\') { i += 2; continue; }
+    i++;
+  }
+  if (textStart < n) tokenized += text.slice(textStart);
+  return { tokenized, mathHtml, mathRaw };
+}
+
+function renderInlineLatex(text) {
+  if (!text) return '';
+  const { tokenized, mathHtml, mathRaw } = scanInlineMathTokens(text);
+  const { html: formatted, fnStartIdx } = formatTextSegment(tokenized, mathRaw, { interactive: true, allowLineBreaks: true });
+  const restoreMath = (s) => s.replace(/\uE000M(\d+)\uE001/g, (_, idx) => mathHtml[Number(idx)] || '');
+
+  if (fnStartIdx >= 0 && Array.isArray(activeFootnoteCollector)) {
+    for (let f = fnStartIdx; f < activeFootnoteCollector.length; f++) {
+      activeFootnoteCollector[f] = applyDiffHighlightSpans(restoreMath(activeFootnoteCollector[f]));
+    }
+  }
+  return applyDiffHighlightSpans(restoreMath(formatted));
+}
+
+function renderTocTitleHtml(rawTitle) {
+  if (!rawTitle) return '';
+  const clean = stripDiffMarkers(rawTitle);
+  const { tokenized, mathHtml, mathRaw } = scanInlineMathTokens(clean);
+  const { html: formatted } = formatTextSegment(tokenized, mathRaw, { interactive: false, allowLineBreaks: false });
+  return formatted.replace(/\uE000M(\d+)\uE001/g, (_, idx) => mathHtml[Number(idx)] || '').trim();
+}
+
+function stripLatexToPlainText(rawTitle) {
+  if (!rawTitle) return '';
+  const clean = stripDiffMarkers(rawTitle);
+  const { tokenized, mathRaw } = scanInlineMathTokens(clean);
+  const { html: formatted } = formatTextSegment(tokenized, mathRaw, { interactive: false, allowLineBreaks: false });
+  return formatted
+    .replace(/\uE000M(\d+)\uE001/g, (_, idx) => mathRaw[Number(idx)] || '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&emsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function stripDiffMarkers(str) {
@@ -1053,20 +2456,25 @@ function blockSearchableText(blk) {
   if (blk.kind === 'math') return blk.tex || '';
   if (blk.kind === 'paragraph') return blk.text || '';
   if (blk.kind === 'list') return (blk.items || []).join(' ');
-  if (blk.kind === 'figure' || blk.kind === 'algorithm') return `${blk.number || ''} ${blk.caption || ''}`;
+  if (blk.kind === 'code') return `${blk.number || ''} ${blk.caption || ''} ${blk.lang || blk.language || ''} ${blk.code || blk.text || ''}`;
+  if (blk.kind === 'figure') {
+    const chTxt = (blk.children || []).map((ch) => blockSearchableText(ch)).join(' ');
+    const sfTxt = (blk.subfigures || []).map((sf) => `${sf.caption || ''} ${(sf.children || []).map((ch) => blockSearchableText(ch)).join(' ')}`).join(' ');
+    return `${blk.number || ''} ${blk.caption || ''} ${chTxt} ${sfTxt}`;
+  }
+  if (blk.kind === 'algorithm') {
+    const lnTxt = (blk.lines || []).map((ln) => `${ln.text || ''} ${ln.comment || ''}`).join(' ');
+    return `${blk.number || ''} ${blk.caption || ''} ${lnTxt}`;
+  }
   if (blk.kind === 'table') {
     const rowTxt = (blk.rows || []).map((r) => (r.cells || []).map((c) => c.text || '').join(' ')).join(' ');
     return `${blk.number || ''} ${blk.caption || ''} ${rowTxt}`;
   }
-  if (blk.kind === 'theorem' || blk.kind === 'abstract') {
-    const chTxt = (blk.children || []).map((ch) => {
-      if (ch.kind === 'paragraph') return ch.text || '';
-      if (ch.kind === 'math') return ch.tex || '';
-      if (ch.kind === 'list') return (ch.items || []).join(' ');
-      return '';
-    }).join(' ');
+  if (blk.kind === 'theorem' || blk.kind === 'abstract' || blk.kind === 'callout') {
+    const chTxt = (blk.children || []).map((ch) => blockSearchableText(ch)).join(' ');
     return `${blk.title || ''} ${chTxt}`;
   }
+  if (blk.kind === 'tikz') return blk.rawTex || '';
   if (blk.kind === 'bibliography') {
     return (blk.entries || []).map((e) => `${e.authorsFull || e.author} ${e.year || ''} ${e.title}`).join(' ');
   }
@@ -1181,11 +2589,17 @@ function makeActionsHtml(blk) {
   const cmpBtn = hasCompare
     ? `<button class="btn sm${state.openDiffBlocks.has(blk.id) ? ' active' : ''}" data-act="toggle-diff-box" data-bid="${blk.id}">对比原文</button>`
     : '';
+  const canRevert = Boolean(blk.changed && (!Array.isArray(blk.changedImages) || !blk.changedImages.length || hasCompare));
+  const revBtn = canRevert
+    ? `<button class="btn sm" data-act="revert-block" data-bid="${blk.id}" title="将本块 .tex 安全还原回当前对比基线">撤销本块</button>`
+    : '';
+  const lineTitle = IS_MCP_APP ? '在侧栏打开源文件（或复制定位）' : '复制文件与行号';
   return `
     <div class="blk-actions">
       ${chgBadge}
       ${cmpBtn}
-      <button class="line-tag" data-act="open-line" data-file="${escapeHtml(blk.file)}" data-line="${blk.lineStart}" title="复制文件与行号">${loc}</button>
+      ${revBtn}
+      <button class="line-tag" data-act="open-line" data-file="${escapeHtml(blk.file)}" data-line="${blk.lineStart}" title="${lineTitle}">${loc}</button>
       <button class="btn sm${state.openRawBlocks.has(blk.id) ? ' active' : ''}" data-act="toggle-raw" data-bid="${blk.id}">源码</button>
       <button class="btn sm primary" data-act="add-comment" data-bid="${blk.id}">+ 批注</button>
     </div>
@@ -1196,23 +2610,286 @@ function blockPreviewText(blk) {
   if (blk.kind === 'heading') return stripDiffMarkers(`${blk.number ? blk.number + ' ' : ''}${blk.title}`);
   if (blk.kind === 'math') return blk.tex;
   if (blk.kind === 'paragraph') return stripDiffMarkers(blk.text);
-  if (blk.kind === 'figure' || blk.kind === 'table' || blk.kind === 'algorithm') return stripDiffMarkers(`${blk.number}: ${blk.caption}`);
-  if (blk.kind === 'theorem') return blk.title;
-  return blk.rawTex.slice(0, 140);
+  if (blk.kind === 'figure' || blk.kind === 'table' || blk.kind === 'algorithm' || blk.kind === 'code') return stripDiffMarkers(`${blk.number || ''}${blk.number && blk.caption ? ': ' : ''}${blk.caption || ''}`) || (blk.code || blk.rawTex || '').slice(0, 120);
+  if (blk.kind === 'theorem' || blk.kind === 'callout') return blk.title || (blk.rawTex || '').slice(0, 120);
+  if (blk.kind === 'tikz') return `[TikZ] ${blk.file}:L${blk.lineStart}-${blk.lineEnd}`;
+  return (blk.rawTex || '').slice(0, 140);
 }
 
-function renderInnerChildren(children) {
-  return (children || []).map((ch) => {
+function renderHrHtml(blk) {
+  const sty = blk.color ? ` style="--hr-color:${escapeHtml(blk.color)};"` : '';
+  if (blk.style === 'answer-lines' && Number(blk.count) > 0) {
+    const cnt = Math.min(40, Math.max(1, Math.round(Number(blk.count))));
+    return `<div class="answer-lines"${sty}>${'<div class="answer-line"></div>'.repeat(cnt)}</div>`;
+  }
+  return `<hr class="lr-hr"${sty} />`;
+}
+
+function renderCodeInnerHtml(blk) {
+  const capSep = state.paper && !state.paper.isCjk ? ': ' : '：';
+  const lang = String(blk.lang || blk.language || '').trim();
+  const codeText = String(blk.code ?? blk.text ?? blk.rawTex ?? '');
+  const hasCap = Boolean(blk.number || blk.caption);
+  const headParts = [];
+  if (hasCap) {
+    headParts.push(`<span>${blk.number ? `<strong>${escapeHtml(blk.number)}</strong>${blk.caption ? capSep : ''}` : ''}${renderInlineLatex(blk.caption || '')}</span>`);
+  }
+  if (lang) {
+    headParts.push(`<span class="code-lang">${escapeHtml(lang)}</span>`);
+  }
+  const headHtml = headParts.length ? `<div class="code-head">${headParts.join('')}</div>` : '';
+  return `<div class="code-card">${headHtml}<pre class="code-pre"><code>${escapeHtml(codeText)}</code></pre></div>`;
+}
+
+function renderAlgorithmInnerHtml(blk) {
+  const capSep = state.paper && !state.paper.isCjk ? ': ' : '：';
+  let stepNum = 0;
+  const linesHtml = (blk.lines || []).map((ln) => {
+    const isReq = ln.keyword === 'Require' || ln.keyword === 'Ensure';
+    const lnLabel = isReq ? '' : `${++stepNum}:`;
+    const pad = (ln.indent || 0) * 16;
+    const kw = ln.keyword ? `<span class="algo-kw">${escapeHtml(ln.keyword)}</span>` : '';
+    const cmt = ln.comment ? `<span class="algo-cmt">▷ ${renderInlineLatex(ln.comment)}</span>` : '';
+    return `<div class="algo-line"><div class="algo-left"><span class="algo-ln">${lnLabel}</span><span class="algo-code" style="padding-left:${pad}px;">${kw}${renderInlineLatex(ln.text)}</span></div>${cmt}</div>`;
+  }).join('');
+  return `<div class="algo-card"><div class="card-cap" style="margin-top:0;margin-bottom:6px;"><strong>${escapeHtml(blk.number || '')}</strong>${blk.caption ? (blk.number ? capSep : '') : ''}${renderInlineLatex(blk.caption || '')}</div><div class="algo-lines">${linesHtml}</div></div>`;
+}
+
+function renderTableInnerHtml(tbl) {
+  const rows = tbl.rows || [];
+  const headRows = rows.filter((r) => r.isHeader);
+  const bodyRows = rows.filter((r) => !r.isHeader);
+  const renderRow = (r, cellTag) => {
+    const cmids = Array.isArray(r.cmidrules) ? r.cmidrules : [];
+    const trCls = r.ruleBelow ? ' class="rule-bot"' : '';
+    let colIdx = 1;
+    const tds = (r.cells || []).map((c) => {
+      const span = Number(c.colspan || 1);
+      const rspan = Number(c.rowspan || 1);
+      const cStart = colIdx;
+      const cEnd = colIdx + span - 1;
+      colIdx += span;
+      const hasCmid = cmids.some(([a, b]) => cStart >= a && cEnd <= b);
+      const clsAttr = hasCmid ? ' class="cmid-bot"' : '';
+      const styleAttr = c.align ? ` style="text-align:${escapeHtml(c.align)};"` : '';
+      const csAttr = span > 1 ? ` colspan="${span}"` : '';
+      const rsAttr = rspan > 1 ? ` rowspan="${rspan}"` : '';
+      return `<${cellTag}${clsAttr}${styleAttr}${csAttr}${rsAttr}>${renderInlineLatex(c.text)}</${cellTag}>`;
+    }).join('');
+    return `<tr${trCls}>${tds}</tr>`;
+  };
+  const theadHtml = headRows.length ? `<thead>${headRows.map((r) => renderRow(r, 'th')).join('')}</thead>` : '';
+  const tbodyHtml = `<tbody>${bodyRows.map((r) => renderRow(r, 'td')).join('')}</tbody>`;
+  const capText = tbl.number || tbl.caption
+    ? `<div class="card-cap" style="margin-top:0;margin-bottom:6px;">${tbl.number ? `<strong>${escapeHtml(tbl.number)}</strong>${tbl.caption ? (state.paper && !state.paper.isCjk ? ': ' : '：') : ''}` : ''}${renderInlineLatex(tbl.caption || '')}</div>`
+    : '';
+  const notesHtml = Array.isArray(tbl.notes) && tbl.notes.length
+    ? `<div class="tbl-notes">${tbl.notes.map((nt) => `<div>${renderInlineLatex(nt)}</div>`).join('')}</div>`
+    : '';
+  return `<div class="table-card">${capText}<div class="table-scroll" style="overflow-x:auto;"><table class="tex-tbl">${theadHtml}${tbodyHtml}</table></div>${notesHtml}</div>`;
+}
+
+function renderFigureImgTag(rel, bid = '') {
+  const src = figureUrl(rel);
+  if (IS_MCP_APP) {
+    if (src) {
+      return `<div class="fig-img-wrap" data-fig-rel="${escapeHtml(rel)}" data-fig-bid="${escapeHtml(bid)}"><img src="${escapeHtml(src)}" data-mcp-fig="${escapeHtml(rel)}" data-fig-rel="${escapeHtml(rel)}" data-fig-bid="${escapeHtml(bid)}" decoding="async" alt="${escapeHtml(rel)}" /></div>`;
+    }
+    return `<div class="fig-img-wrap is-loading" data-fig-rel="${escapeHtml(rel)}" data-fig-bid="${escapeHtml(bid)}"><img data-mcp-fig="${escapeHtml(rel)}" data-fig-rel="${escapeHtml(rel)}" data-fig-bid="${escapeHtml(bid)}" decoding="async" alt="${escapeHtml(rel)}" /></div>`;
+  }
+  return `<div class="fig-img-wrap is-loading" data-fig-rel="${escapeHtml(rel)}" data-fig-bid="${escapeHtml(bid)}"><img src="${escapeHtml(src)}" data-fig-rel="${escapeHtml(rel)}" data-fig-bid="${escapeHtml(bid)}" loading="lazy" decoding="async" alt="${escapeHtml(rel)}" /></div>`;
+}
+
+function renderTikzImgHtml(hash, bid = '') {
+  const src = tikzUrl(hash);
+  if (IS_MCP_APP) {
+    if (src) {
+      return `<div class="tikz-img-wrap" data-tikz-hash="${escapeHtml(hash)}" data-tikz-bid="${escapeHtml(bid)}"><img src="${escapeHtml(src)}" data-mcp-tikz="${escapeHtml(hash)}" data-tikz-hash="${escapeHtml(hash)}" data-tikz-bid="${escapeHtml(bid)}" decoding="async" alt="TikZ ${escapeHtml(hash)}" /></div>`;
+    }
+    return `<div class="tikz-img-wrap is-loading" data-tikz-hash="${escapeHtml(hash)}" data-tikz-bid="${escapeHtml(bid)}"><img data-mcp-tikz="${escapeHtml(hash)}" data-tikz-hash="${escapeHtml(hash)}" data-tikz-bid="${escapeHtml(bid)}" decoding="async" alt="TikZ ${escapeHtml(hash)}" /></div>`;
+  }
+  return `<div class="tikz-img-wrap is-loading" data-tikz-hash="${escapeHtml(hash)}" data-tikz-bid="${escapeHtml(bid)}"><img src="${escapeHtml(src)}" data-tikz-hash="${escapeHtml(hash)}" data-tikz-bid="${escapeHtml(bid)}" loading="lazy" decoding="async" alt="TikZ ${escapeHtml(hash)}" /></div>`;
+}
+
+function renderTikzInnerHtml(blk, parentBid = '') {
+  const bid = blk.id || parentBid || '';
+  const hasEngine = !state.paper || state.paper.texEngineAvailable !== false;
+  if (hasEngine && blk.tikzHash) {
+    return `<div class="tikz-card">${renderTikzImgHtml(blk.tikzHash, bid)}</div>`;
+  }
+  const loc = blk.file ? `${escapeHtml(blk.file)}:L${blk.lineStart}-${blk.lineEnd}，` : '';
+  return `<div class="tikz-card"><div class="tikz-status">TikZ 矢量图形（${loc}未检测到本地 TeX 引擎）${bid ? `<button class="btn sm" data-act="toggle-raw" data-bid="${escapeHtml(bid)}">查看源码</button>` : ''}</div></div>`;
+}
+
+function renderFigureInnerHtml(blk, parentBid = '', depth = 0) {
+  const bid = blk.id || parentBid || '';
+  const chgImgSet = new Set(Array.isArray(blk.changedImages) ? blk.changedImages : []);
+  const capSep = state.paper && !state.paper.isCjk ? ': ' : '：';
+  const capHtml = (blk.number || blk.caption)
+    ? `<div class="card-cap">${blk.number ? `<strong>${escapeHtml(blk.number)}</strong>${blk.caption ? capSep : ''}` : ''}${renderInlineLatex(blk.caption || '')}</div>`
+    : '';
+
+  if (blk.isCover) {
+    const rel = (blk.images && blk.images[0]) || '';
+    const show = state.shownCovers.has(rel);
+    const isImgChg = chgImgSet.has(rel);
+    const imgBadge = isImgChg ? '<span class="fig-chg-pill">图片已更新</span>' : '';
+    return `
+      <div class="cover-pill">
+        <span>前置附件页：<code>${escapeHtml(rel)}</code>${imgBadge}</span>
+        <button class="btn sm" data-act="toggle-fig" data-bid="${escapeHtml(bid)}" data-rel="${escapeHtml(rel)}">${show ? '收起' : '点击预览'}</button>
+      </div>
+      ${show ? `<div class="fig-preview${isImgChg ? ' fig-img-changed' : ''}">${renderFigureImgTag(rel, bid)}</div>` : ''}
+    `;
+  }
+
+  const hasSubfigs = Array.isArray(blk.subfigures) && (
+    blk.subfigures.length >= 2
+    || (blk.subfigures.length === 1 && !(blk.images && blk.images.length) && !blk.tikzHash)
+  );
+  const hasChildren = Array.isArray(blk.children) && blk.children.length > 0;
+  const childrenHtml = hasChildren
+    ? `<div class="fig-children-box">${renderInnerChildren(blk.children, bid, depth + 1)}</div>`
+    : '';
+
+  if (hasSubfigs) {
+    const hasEngine = !state.paper || state.paper.texEngineAvailable !== false;
+    const subItems = blk.subfigures.map((sf, sIdx) => {
+      const letter = String.fromCharCode(97 + (sIdx % 26));
+      const wf = Number(sf.widthFrac || 0);
+      const hasWf = wf > 0.08 && wf <= 0.95;
+      const wfPct = Math.round(wf * 1000) / 10;
+      const flexStyle = hasWf ? ` style="flex:0 0 calc(${wfPct}% - 8px);"` : '';
+      const itemCls = hasWf ? 'subfig-item has-wf' : 'subfig-item';
+      const sfImgs = (sf.images || []).map((rel) => {
+        const hidden = state.hiddenFigs.has(rel);
+        const isImgChg = chgImgSet.has(rel);
+        const imgBadge = isImgChg ? '<span class="fig-chg-pill">图片已更新</span>' : '';
+        return `
+          <div class="fig-preview${isImgChg ? ' fig-img-changed' : ''}${hidden ? ' fig-collapsed' : ''}" data-rel="${escapeHtml(rel)}">
+            <div class="fig-meta">
+              <span>${escapeHtml(rel)}${hidden ? ' · 已折叠' : ''}${imgBadge}</span>
+              <button class="btn sm" data-act="toggle-fig" data-bid="${escapeHtml(bid)}" data-rel="${escapeHtml(rel)}">${hidden ? '显示' : '收起'}</button>
+            </div>
+            ${hidden ? '' : renderFigureImgTag(rel, bid)}
+          </div>
+        `;
+      }).join('');
+      const sfTikz = sf.tikzHash
+        ? (hasEngine
+          ? `<div class="tikz-card" style="border:none;background:transparent;margin:0;padding:0;">${renderTikzImgHtml(sf.tikzHash, bid)}</div>`
+          : `<div class="tikz-status">TikZ 图形（需本地 TeX 引擎）${bid ? `<button class="btn sm" data-act="toggle-raw" data-bid="${escapeHtml(bid)}">查看源码</button>` : ''}</div>`)
+        : '';
+      const sfChildren = Array.isArray(sf.children) && sf.children.length
+        ? `<div class="fig-children-box">${renderInnerChildren(sf.children, bid, depth + 1)}</div>`
+        : '';
+      const subCapHtml = sf.caption ? `<div class="subfig-cap">(${letter}) ${renderInlineLatex(sf.caption)}</div>` : `<div class="subfig-cap">(${letter})</div>`;
+      return `<div class="${itemCls}"${flexStyle}>${sfImgs}${sfTikz}${sfChildren}${subCapHtml}</div>`;
+    }).join('');
+    return `<div class="figure-card"><div class="subfig-grid">${subItems}</div>${childrenHtml}${capHtml}</div>`;
+  }
+
+  if (blk.tikzHash && !(blk.images && blk.images.length)) {
+    const hasEngine = !state.paper || state.paper.texEngineAvailable !== false;
+    const tkBody = hasEngine
+      ? `<div class="tikz-card" style="border:none;background:transparent;margin:0;padding:0;">${renderTikzImgHtml(blk.tikzHash, bid)}</div>`
+      : `<div class="tikz-status">TikZ 图形（需本地 TeX 引擎）${bid ? `<button class="btn sm" data-act="toggle-raw" data-bid="${escapeHtml(bid)}">查看源码</button>` : ''}</div>`;
+    return `<div class="figure-card">${tkBody}${childrenHtml}${capHtml}</div>`;
+  }
+
+  const imgs = (blk.images || []).map((rel) => {
+    const hidden = state.hiddenFigs.has(rel);
+    const isImgChg = chgImgSet.has(rel);
+    const imgBadge = isImgChg ? '<span class="fig-chg-pill">图片已更新</span>' : '';
+    return `
+      <div class="fig-preview${isImgChg ? ' fig-img-changed' : ''}${hidden ? ' fig-collapsed' : ''}" data-rel="${escapeHtml(rel)}">
+        <div class="fig-meta">
+          <span>${escapeHtml(rel)}${hidden ? ' · 已折叠' : ''}${imgBadge}</span>
+          <button class="btn sm" data-act="toggle-fig" data-bid="${escapeHtml(bid)}" data-rel="${escapeHtml(rel)}">${hidden ? '显示图片' : '收起'}</button>
+        </div>
+        ${hidden ? '' : renderFigureImgTag(rel, bid)}
+      </div>
+    `;
+  }).join('');
+  return `<div class="figure-card">${imgs}${childrenHtml}${capHtml}</div>`;
+}
+
+function renderTheoremInnerHtml(blk, parentBid = '', depth = 0) {
+  const bid = blk.id || parentBid || '';
+  const isProof = blk.env === 'proof';
+  const isPlain = !isProof && blk.style !== 'definition';
+  const tCls = ['theorem-card', isProof ? 'proof' : '', isPlain ? 'thm-plain' : 'thm-def'].filter(Boolean).join(' ');
+  const idAttr = blk.id && parentBid ? ` id="${escapeHtml(blk.id)}"` : '';
+  return `<div class="${tCls}"${idAttr}><div class="theorem-title">${renderInlineLatex(blk.title || '')}</div><div class="theorem-body">${renderInnerChildren(blk.children, bid, depth + 1)}</div></div>`;
+}
+
+function renderAbstractInnerHtml(blk, parentBid = '', depth = 0) {
+  const bid = blk.id || parentBid || '';
+  return `<div class="theorem-card abstract-card"><div class="theorem-title">${escapeHtml(blk.title || 'Abstract')}</div><div class="theorem-body">${renderInnerChildren(blk.children, bid, depth + 1)}</div></div>`;
+}
+
+function renderCalloutInnerHtml(blk, parentBid = '', depth = 0) {
+  const bid = blk.id || parentBid || '';
+  const sty = blk.accentColor ? ` style="--callout-accent:${escapeHtml(blk.accentColor)};"` : '';
+  const tHtml = blk.title ? `<div class="callout-title">${renderInlineLatex(blk.title)}</div>` : '';
+  return `<div class="callout-card"${sty}>${tHtml}${renderInnerChildren(blk.children, bid, depth + 1)}</div>`;
+}
+
+function renderInnerChildren(children, parentBid = '', depth = 0) {
+  if (depth > 8 || !Array.isArray(children) || !children.length) return '';
+  return children.map((ch) => {
+    if (!ch || !ch.kind) return '';
+    if (ch.kind === 'heading') {
+      const tag = `h${Math.min(4, Math.max(1, ch.level || 3))}`;
+      const idAttr = ch.anchorId ? ` id="${escapeHtml(ch.anchorId)}"` : '';
+      const num = ch.number ? `${escapeHtml(ch.number)} ` : '';
+      return `<${tag}${idAttr} style="margin:8px 0 4px;">${num}${renderInlineLatex(ch.title || '')}</${tag}>`;
+    }
     if (ch.kind === 'math') {
       const idAttr = ch.id ? ` id="${escapeHtml(ch.id)}"` : '';
       return `<div class="math-row ${ch.changed ? 'is-changed' : ''}"${idAttr}><div class="math-body">${renderKatex(ch.tex, true)}</div>${ch.number ? `<div class="math-num">${escapeHtml(ch.number)}</div>` : ''}</div>`;
     }
     if (ch.kind === 'list') {
       const tag = ch.ordered ? 'ol' : 'ul';
-      return `<${tag}>${ch.items.map((it) => `<li>${renderInlineLatex(it)}</li>`).join('')}</${tag}>`;
+      const startAttr = ch.ordered && Number(ch.start) > 1 ? ` start="${Math.floor(Number(ch.start))}"` : '';
+      const notes = [];
+      const lis = (ch.items || []).map((it) => {
+        const r = renderInlineWithFootnotes(it);
+        if (r.notes.length) notes.push(...r.notes);
+        return `<li>${r.html}</li>`;
+      }).join('');
+      return `<${tag}${startAttr}>${lis}</${tag}>${renderFootnoteList(notes)}`;
     }
     if (ch.kind === 'paragraph') {
-      return `<p style="margin:4px 0;">${renderInlineLatex(ch.text)}</p>`;
+      const r = renderInlineWithFootnotes(ch.text);
+      return `<p style="margin:4px 0;">${r.html}</p>${renderFootnoteList(r.notes)}`;
+    }
+    if (ch.kind === 'table') {
+      return renderTableInnerHtml(ch);
+    }
+    if (ch.kind === 'callout') {
+      return renderCalloutInnerHtml(ch, parentBid, depth);
+    }
+    if (ch.kind === 'hr') {
+      return renderHrHtml(ch);
+    }
+    if (ch.kind === 'theorem') {
+      return renderTheoremInnerHtml(ch, parentBid, depth);
+    }
+    if (ch.kind === 'abstract') {
+      return renderAbstractInnerHtml(ch, parentBid, depth);
+    }
+    if (ch.kind === 'figure') {
+      return renderFigureInnerHtml(ch, parentBid, depth);
+    }
+    if (ch.kind === 'tikz') {
+      return renderTikzInnerHtml(ch, parentBid);
+    }
+    if (ch.kind === 'algorithm') {
+      return renderAlgorithmInnerHtml(ch);
+    }
+    if (ch.kind === 'code') {
+      return renderCodeInnerHtml(ch);
     }
     return '';
   }).join('');
@@ -1230,7 +2907,10 @@ function renderDiffCompareBox(blk) {
     <div class="diff-compare-box">
       <div class="diff-compare-head">
         <span>修改对照（红线删除 / 绿底新增）</span>
-        <button class="btn sm" data-act="toggle-diff-box" data-bid="${blk.id}">收起</button>
+        <div style="display:flex;gap:4px;">
+          <button class="btn sm" data-act="revert-block" data-bid="${blk.id}" title="将本块 .tex 还原至修改前基线">撤销本块修改</button>
+          <button class="btn sm" data-act="toggle-diff-box" data-bid="${blk.id}">收起</button>
+        </div>
       </div>
       <div>${body}</div>
     </div>
@@ -1241,80 +2921,64 @@ function renderBlock(blk) {
   const openCs = commentsForBlock(blk.id);
   const cls = ['blk', blk.changed ? 'is-changed' : '', openCs.length ? 'has-comment' : ''].filter(Boolean);
   if (blk.kind === 'heading') cls.push('blk-heading');
+  else if (blk.kind === 'paragraph') cls.push('blk-para');
   else if (blk.kind === 'math') cls.push('blk-math');
   else if (blk.kind === 'figure') cls.push('blk-figure');
   else if (blk.kind === 'table') cls.push('blk-table');
+  else if (blk.kind === 'tikz') cls.push('blk-tikz');
+  else if (blk.kind === 'callout') cls.push('blk-callout');
+  else if (blk.kind === 'code') cls.push('blk-code');
   else if (blk.kind === 'theorem' || blk.kind === 'abstract') cls.push('blk-theorem');
   else if (blk.kind === 'bibliography') cls.push('blk-bib');
   let inner = '';
+  let blkNotes = [];
 
   if (blk.kind === 'heading') {
     const tag = `h${Math.min(4, Math.max(1, blk.level))}`;
     const num = blk.number ? `${escapeHtml(blk.number)} ` : '';
     inner = `<${tag} id="${escapeHtml(blk.anchorId)}">${num}${renderInlineLatex(blk.title)}</${tag}>`;
+  } else if (blk.kind === 'hr') {
+    inner = renderHrHtml(blk);
   } else if (blk.kind === 'math') {
     inner = `<div class="math-row ${blk.changed ? 'is-changed' : ''}"><div class="math-body">${renderKatex(blk.tex, true)}</div>${blk.number ? `<div class="math-num">${escapeHtml(blk.number)}</div>` : ''}</div>`;
   } else if (blk.kind === 'paragraph') {
-    inner = `<p style="margin:0;">${renderInlineLatex(blk.text)}</p>`;
+    const res = renderInlineWithFootnotes(blk.text);
+    blkNotes = res.notes;
+    inner = `<p style="margin:0;">${res.html}</p>`;
   } else if (blk.kind === 'theorem') {
-    const isProof = blk.env === 'proof';
-    inner = `<div class="theorem-card ${isProof ? 'proof' : ''}"><div class="theorem-title">${escapeHtml(blk.title)}</div>${renderInnerChildren(blk.children)}</div>`;
+    inner = renderTheoremInnerHtml(blk, blk.id, 0);
   } else if (blk.kind === 'abstract') {
-    inner = `<div class="theorem-card"><div class="theorem-title">${escapeHtml(blk.title)}</div>${renderInnerChildren(blk.children)}</div>`;
+    inner = renderAbstractInnerHtml(blk, blk.id, 0);
+  } else if (blk.kind === 'callout') {
+    inner = renderCalloutInnerHtml(blk, blk.id, 0);
+  } else if (blk.kind === 'tikz') {
+    inner = renderTikzInnerHtml(blk, blk.id);
   } else if (blk.kind === 'list') {
     const tag = blk.ordered ? 'ol' : 'ul';
-    inner = `<${tag} style="margin:4px 0;">${blk.items.map((it) => `<li>${renderInlineLatex(it)}</li>`).join('')}</${tag}>`;
-  } else if (blk.kind === 'figure') {
-    if (blk.isCover) {
-      const rel = (blk.images && blk.images[0]) || '';
-      const show = state.shownCovers.has(rel);
-      inner = `
-        <div class="cover-pill">
-          <span>前置附件页：<code>${escapeHtml(rel)}</code></span>
-          <button class="btn sm" data-act="toggle-fig" data-bid="${blk.id}" data-rel="${escapeHtml(rel)}">${show ? '收起' : '点击预览'}</button>
-        </div>
-        ${show ? `<div class="fig-preview"><img src="${escapeHtml(figureUrl(rel))}" loading="lazy" decoding="async" alt="${escapeHtml(rel)}" /></div>` : ''}
-      `;
-    } else {
-      const imgs = (blk.images || []).map((rel) => {
-        const hidden = state.hiddenFigs.has(rel);
-        return `
-          <div class="fig-preview" data-rel="${escapeHtml(rel)}">
-            <div class="fig-meta">
-              <span>${escapeHtml(rel)}${hidden ? ' · 已折叠' : ''}</span>
-              <button class="btn sm" data-act="toggle-fig" data-bid="${blk.id}" data-rel="${escapeHtml(rel)}">${hidden ? '显示图片' : '收起'}</button>
-            </div>
-            ${hidden ? '' : `<img src="${escapeHtml(figureUrl(rel))}" loading="lazy" decoding="async" alt="${escapeHtml(rel)}" />`}
-          </div>
-        `;
-      }).join('');
-      inner = `<div class="figure-card">${imgs}<div class="card-cap"><strong>${escapeHtml(blk.number)}</strong>：${renderInlineLatex(blk.caption)}</div></div>`;
-    }
-  } else if (blk.kind === 'table') {
-    const rows = blk.rows || [];
-    const headRows = rows.filter((r) => r.isHeader);
-    const bodyRows = rows.filter((r) => !r.isHeader);
-    const renderRow = (r, cellTag) =>
-      `<tr>${(r.cells || []).map((c) => `<${cellTag}${c.colspan > 1 ? ` colspan="${c.colspan}"` : ''}>${renderInlineLatex(c.text)}</${cellTag}>`).join('')}</tr>`;
-    const theadHtml = headRows.length ? `<thead>${headRows.map((r) => renderRow(r, 'th')).join('')}</thead>` : '';
-    const tbodyHtml = `<tbody>${bodyRows.map((r) => renderRow(r, 'td')).join('')}</tbody>`;
-    inner = `<div class="table-card"><div class="card-cap" style="margin-top:0;margin-bottom:6px;"><strong>${escapeHtml(blk.number)}</strong>：${renderInlineLatex(blk.caption)}</div><div class="table-scroll" style="overflow-x:auto;"><table class="tex-tbl">${theadHtml}${tbodyHtml}</table></div></div>`;
-  } else if (blk.kind === 'algorithm') {
-    const linesHtml = (blk.lines || []).map((ln) => {
-      const pad = ln.indent * 16;
-      const kw = ln.keyword ? `<span class="algo-kw">${escapeHtml(ln.keyword)}</span>` : '';
-      return `<div style="padding-left:${pad}px;">${kw}${renderInlineLatex(ln.text)}</div>`;
+    const startAttr = blk.ordered && Number(blk.start) > 1 ? ` start="${Math.floor(Number(blk.start))}"` : '';
+    const lis = blk.items.map((it) => {
+      const r = renderInlineWithFootnotes(it);
+      if (r.notes.length) blkNotes.push(...r.notes);
+      return `<li>${r.html}</li>`;
     }).join('');
-    inner = `<div class="algo-card"><div class="card-cap" style="margin-top:0;margin-bottom:6px;"><strong>${escapeHtml(blk.number)}</strong>：${renderInlineLatex(blk.caption)}</div><div class="algo-lines">${linesHtml}</div></div>`;
+    inner = `<${tag}${startAttr} style="margin:4px 0;">${lis}</${tag}>`;
+  } else if (blk.kind === 'figure') {
+    inner = renderFigureInnerHtml(blk, blk.id, 0);
+  } else if (blk.kind === 'table') {
+    inner = renderTableInnerHtml(blk);
+  } else if (blk.kind === 'algorithm') {
+    inner = renderAlgorithmInnerHtml(blk);
+  } else if (blk.kind === 'code') {
+    inner = renderCodeInnerHtml(blk);
   } else if (blk.kind === 'bibliography') {
     const lis = (blk.entries || []).map((e) => {
       const meta = [e.authorsFull || e.author, e.year ? `(${e.year})` : '', e.title, e.venue].filter(Boolean).join('. ');
-      return `<li id="${escapeHtml(bibDomId(e.key))}">${escapeHtml(meta)}</li>`;
+      return `<li id="${escapeHtml(bibDomId(e.key))}">${renderInlineLatex(meta)}</li>`;
     }).join('');
     inner = `<div class="blk-heading"><h1 id="${escapeHtml(blk.anchorId)}">${escapeHtml(blk.title)}</h1></div><ol class="bib-list">${lis}</ol>`;
   }
 
-  let extra = '';
+  let extra = renderFootnoteList(blkNotes);
   if (state.openDiffBlocks.has(blk.id) && blk.diffCompare && blk.diffCompare.length) {
     extra += renderDiffCompareBox(blk);
   }
@@ -1342,11 +3006,21 @@ function renderBlock(blk) {
 
 function blockSignature(blk) {
   const openCs = commentsForBlock(blk.id).map((c) => `${c.id}:${c.note}`).join('|');
+  const allFigRels = [];
+  if (blk.kind === 'figure') {
+    for (const rel of blk.images || []) allFigRels.push(rel);
+    for (const sf of blk.subfigures || []) {
+      for (const rel of sf.images || []) allFigRels.push(rel);
+    }
+  }
+  const figFlag = blk.kind === 'figure'
+    ? `${state.figBust}:${allFigRels.map((rel) => `${(blk.isCover ? state.shownCovers.has(rel) : state.hiddenFigs.has(rel)) ? '1' : '0'}@${figureRevFor(rel)}`).join(',')}`
+    : '';
   const flags = [
     state.openRawBlocks.has(blk.id) ? 'R' : '',
     state.openDiffBlocks.has(blk.id) ? 'D' : '',
     (state.activeComposer && state.activeComposer.blockId === blk.id) ? 'C' : '',
-    blk.kind === 'figure' ? (blk.images || []).map((rel) => (blk.isCover ? state.shownCovers.has(rel) : state.hiddenFigs.has(rel)) ? '1' : '0').join(',') : '',
+    figFlag,
     openCs,
   ].join('#');
   return `${JSON.stringify(blk)}::${flags}`;
@@ -1410,14 +3084,14 @@ function renderToc(force = false) {
   const p = state.paper;
   const blocks = p.blocks || [];
   const headingChangedMap = new Set();
+  let curHeadingAnchor = null;
   for (let idx = 0; idx < blocks.length; idx++) {
     const b = blocks[idx];
-    if (b.kind !== 'heading' || !b.anchorId) continue;
-    if (b.changed) { headingChangedMap.add(b.anchorId); continue; }
-    for (let j = idx + 1; j < blocks.length; j++) {
-      const nb = blocks[j];
-      if (nb.kind === 'heading' && nb.level <= b.level) break;
-      if (nb.changed) { headingChangedMap.add(b.anchorId); break; }
+    if ((b.kind === 'heading' || b.kind === 'bibliography') && b.anchorId) {
+      curHeadingAnchor = b.anchorId;
+      if (b.changed) headingChangedMap.add(b.anchorId);
+    } else if (b.changed && curHeadingAnchor) {
+      headingChangedMap.add(curHeadingAnchor);
     }
   }
   const tocSig = JSON.stringify({ toc: p.toc || [], chg: [...headingChangedMap] });
@@ -1425,16 +3099,23 @@ function renderToc(force = false) {
   lastTocJson = tocSig;
 
   el('tocList').innerHTML = (p.toc || []).map((t) => {
-    const cleanTitle = stripDiffMarkers(t.title);
-    const dot = headingChangedMap.has(t.id) ? '<span class="toc-chg-dot" title="该节有修改内容"></span>' : '';
+    const plainTitle = stripLatexToPlainText(t.title);
+    const renderedTitle = renderTocTitleHtml(t.title);
+    const hasChg = headingChangedMap.has(t.id);
+    const chgCls = hasChg ? ' has-chg' : '';
     const curCls = t.id === state.currentTocId ? ' current' : '';
-    return `<button class="toc-item lvl-${t.level}${curCls}" data-anchor="${escapeHtml(t.id)}" title="${escapeHtml(cleanTitle)}">${t.number ? escapeHtml(t.number) + ' ' : ''}${escapeHtml(cleanTitle)}${dot}</button>`;
+    const numPrefix = t.number ? `${escapeHtml(t.number)} ` : '';
+    const tipBase = t.number ? `${t.number} ${plainTitle}` : plainTitle;
+    const tipText = hasChg ? `${tipBase}（本节有修改）` : tipBase;
+    return `<button class="toc-item lvl-${t.level}${curCls}${chgCls}" data-anchor="${escapeHtml(t.id)}" title="${escapeHtml(tipText)}">${numPrefix}${renderedTitle}</button>`;
   }).join('');
 }
 
 function updateStatsBar() {
   if (!state.paper) {
     el('statsPill').textContent = '未加载';
+    el('btnViewTex').style.display = 'none';
+    el('btnViewPdf').style.display = 'none';
     updatePaperSelect();
     updateDiffControls();
     return;
@@ -1443,6 +3124,10 @@ function updateStatsBar() {
   el('texPathInput').value = p.texPath;
   const st = p.stats || {};
   el('statsPill').textContent = `${st.equations || 0}式 · ${st.figures || 0}图 · ${st.tables || 0}表`;
+  const canPdf = Boolean(!IS_MCP_APP && p.pdfPath && p.pdfJsAvailable);
+  el('btnViewTex').style.display = canPdf ? 'inline-flex' : 'none';
+  el('btnViewPdf').style.display = canPdf ? 'inline-flex' : 'none';
+  if (!canPdf && state.activeView === 'pdf') switchActiveView('tex');
   updatePaperSelect();
   updateDiffControls();
 }
@@ -1574,8 +3259,33 @@ function applySearchHighlights(jumpToFirst = false) {
   refreshSearchNavUi();
 }
 
+function renderPaperHeaderHtml(p) {
+  const parts = [`<div class="paper-title">${renderInlineLatex(p.title)}</div>`];
+  if (p.authors) parts.push(`<div class="paper-authors">${renderInlineLatex(p.authors)}</div>`);
+  if (Array.isArray(p.affiliations) && p.affiliations.length) {
+    parts.push(`<div class="paper-affils">${p.affiliations.map((a) => renderInlineLatex(a)).join(' &nbsp;·&nbsp; ')}</div>`);
+  }
+  if (p.date) parts.push(`<div class="paper-date">${renderInlineLatex(p.date)}</div>`);
+  if (p.keywords) {
+    const kwLbl = p.isCjk ? '关键词：' : 'Index Terms—';
+    parts.push(`<div class="paper-keywords"><strong>${kwLbl}</strong>${renderInlineLatex(p.keywords)}</div>`);
+  }
+  if (parts.length === 1) return parts[0];
+  return `<div class="paper-header">${parts.join('')}</div>`;
+}
+
+function syncPaperLayoutClasses() {
+  const sheet = el('paperSheet');
+  if (!sheet) return;
+  sheet.classList.toggle('paper-mode', Boolean(state.paperMode));
+  sheet.classList.toggle('two-col', Boolean(state.twoCol));
+  if (el('btnPaperMode')) el('btnPaperMode').classList.toggle('active', Boolean(state.paperMode));
+  if (el('btnTwoCol')) el('btnTwoCol').classList.toggle('active', Boolean(state.twoCol));
+}
+
 function renderPaper() {
   const sheet = el('paperSheet');
+  syncPaperLayoutClasses();
   if (!state.paper) {
     sheet.innerHTML = `<div class="empty-state">尚未加载论文。请在上方下拉框选择「输入其他 .tex 路径…」，或在对话中让 Antigravity 打开论文。</div>`;
     state.blockSigMap.clear();
@@ -1586,12 +3296,14 @@ function renderPaper() {
 
   const p = state.paper;
   const blocks = p.blocks || [];
+  resetMediaObserver();
   state.blockSigMap.clear();
   for (const blk of blocks) {
     state.blockSigMap.set(blk.id, blockSignature(blk));
   }
   const blocksHtml = blocks.map((b) => renderBlock(b)).join('');
-  sheet.innerHTML = `<div class="paper-title">${renderInlineLatex(p.title)}</div>${blocksHtml}`;
+  sheet.innerHTML = `${renderPaperHeaderHtml(p)}${blocksHtml}`;
+  hydrateMcpMediaInNode(sheet);
   renderToc(true);
   updateStatsBar();
 
@@ -1614,6 +3326,7 @@ function updateSingleBlockDom(bid) {
   const fresh = tpl.content.firstElementChild;
   if (!fresh) return false;
   node.replaceWith(fresh);
+  hydrateMcpMediaInNode(fresh);
   state.blockSigMap.set(bid, blockSignature(blk));
   const q = state.searchQuery.trim().toLowerCase();
   if (q && state.searchMatchIds.includes(bid)) {
@@ -1659,6 +3372,8 @@ function renderComments() {
          <div class="comment-foot">
            <button class="btn sm" data-act="jump-block" data-bid="${escapeHtml(targetBid)}">定位</button>
            <button class="btn sm" data-act="edit-comment" data-cid="${c.id}">编辑</button>
+           ${c.status === 'open' && mcpApp && mcpCaps && mcpCaps.message ? `<button class="btn sm primary" data-act="send-one-chat" data-cid="${c.id}">直发 AI</button>` : ''}
+           ${c.status === 'open' && mcpApp && mcpCaps && mcpCaps.updateModelContext ? `<button class="btn sm" data-act="attach-one-ctx" data-cid="${c.id}">附到输入框</button>` : ''}
            ${c.status === 'open' ? `<button class="btn sm" data-act="copy-one" data-cid="${c.id}">复制本条</button>` : ''}
            <button class="btn sm" data-act="toggle-status" data-cid="${c.id}" data-bid="${escapeHtml(targetBid)}" data-status="${c.status === 'open' ? 'resolved' : 'open'}">${c.status === 'open' ? '标记已解决' : '重新打开'}</button>
            <button class="btn sm" data-act="del-comment" data-cid="${c.id}" data-bid="${escapeHtml(targetBid)}" style="color:var(--lr-danger);">删除</button>
@@ -1784,13 +3499,35 @@ function jumpToDomId(targetId, pushHistory = true, align = 'center') {
   }
 }
 
-async function loadPaper(texPath, explicitDiffMode) {
+function loadPaper(texPath, explicitDiffMode) {
+  const loadKey = `${texPath || ''}::${explicitDiffMode || ''}`;
+  if (inFlightLoad && inFlightLoad.key === loadKey) {
+    return inFlightLoad.promise;
+  }
+  const mySeq = ++loadPaperSeq;
+  const promise = loadPaperImpl(texPath, explicitDiffMode, mySeq).finally(() => {
+    if (inFlightLoad && inFlightLoad.seq === mySeq) inFlightLoad = null;
+  });
+  inFlightLoad = { key: loadKey, seq: mySeq, promise };
+  return promise;
+}
+
+async function loadPaperImpl(texPath, explicitDiffMode, mySeq) {
+  const switchingPaper = Boolean(texPath && state.paper && texPath !== state.paper.texPath);
+  if (switchingPaper && !IS_MCP_APP) {
+    closeEventStream(true);
+  }
   const toolArgs = {};
   if (texPath) toolArgs.tex_path = texPath;
   if (explicitDiffMode) toolArgs.diff_mode = explicitDiffMode;
   const res = await callTool('app_load_paper', toolArgs);
+  if (mySeq !== loadPaperSeq) return;
   const data = res && res.structuredContent;
   if (!data || !data.ok) {
+    if (texPath) {
+      const lower = String(texPath).toLowerCase();
+      state.recent = (state.recent || []).filter((p) => String(p).toLowerCase() !== lower);
+    }
     el('paperSheet').innerHTML = `<div class="empty-state">${escapeHtml((data && data.error) || '未找到可加载的 .tex 文件，请在上方选择或输入路径。')}</div>`;
     el('pathBar').classList.remove('hidden');
     updateStatsBar();
@@ -1802,6 +3539,18 @@ async function loadPaper(texPath, explicitDiffMode) {
   const oldIds = samePaper ? (state.paper.blocks || []).map((b) => b.id) : [];
 
   if (!samePaper) {
+    if (!IS_MCP_APP) closeEventStream(true);
+    if (pdfState.doc && pdfState.texPath !== data.paper.texPath) {
+      pdfUnmountAll();
+      pdfState.boxes = [];
+      pdfState.pageSizes = [];
+      pdfState.totalPages = 0;
+      pdfState.currentPage = 1;
+      const oldDoc = pdfState.doc;
+      pdfState.doc = null;
+      pdfState.texPath = '';
+      oldDoc.destroy().catch(() => {});
+    }
     katexCache.clear();
     state.hiddenFigs.clear();
     state.shownCovers.clear();
@@ -1817,9 +3566,11 @@ async function loadPaper(texPath, explicitDiffMode) {
   state.comments = data.comments || [];
   state.recent = data.recent || state.recent;
   state.diffRev = data.diffRev || null;
+  state.pdfMtimeNs = Number((data.paper && data.paper.pdfMtimeNs) || 0);
   state.diffMode = (data.paper.diff && data.paper.diff.mode) || state.diffMode;
   state.diffCursor = -1;
   state.loadedOnce = true;
+  lastLoadCompletedAt = Date.now();
   el('pathBar').classList.add('hidden');
   rebuildCommentBlockMap();
 
@@ -1847,13 +3598,272 @@ async function loadPaper(texPath, explicitDiffMode) {
     restoreScrollAnchor(anchor);
   } else if (!samePaper) {
     el('readerPane').scrollTop = 0;
+    if (state.activeView === 'pdf' && state.paper.pdfPath && state.paper.pdfJsAvailable && !IS_MCP_APP) {
+      loadPdfDocument(false);
+    }
+  }
+  if (!IS_MCP_APP && (!samePaper || !activeEventSource)) {
+    scheduleEventStream(state.paper.texPath);
   }
   requestAnimationFrame(() => syncTocFromScroll(!samePaper));
 }
 
-async function checkMtimeTick() {
+async function handleTickPayload(d) {
+  if (!d || !state.paper) return;
+  if (
+    (d.uiRev && window.__LATEX_READER_UI_REV__ && d.uiRev !== window.__LATEX_READER_UI_REV__)
+    || (d.serverRev && window.__LATEX_READER_SERVER_REV__ && d.serverRev !== window.__LATEX_READER_SERVER_REV__)
+  ) {
+    window.location.reload();
+    return;
+  }
+  if (d.restarting) {
+    toast('检测到后端更新，正在无感热重启…');
+    setTimeout(() => { window.location.reload(); }, 1600);
+    return;
+  }
+  if (d.activeTex && d.activeTex !== state.paper.texPath) {
+    await loadPaper(d.activeTex);
+    toast('已切换到最新编辑的论文');
+    return;
+  }
+  const revChanged = Boolean(d.diffRev && state.diffRev && d.diffRev !== state.diffRev);
+  const mtimeChanged = Boolean(d.ok && d.mtime && d.mtime !== state.paper.mtime);
+  const pdfChanged = Boolean(d.ok && typeof d.pdfMtimeNs === 'number' && d.pdfMtimeNs !== state.pdfMtimeNs);
+  if (mtimeChanged || revChanged) {
+    await loadPaper(state.paper.texPath);
+    toast('检测到更新，已热刷新');
+  }
+  if (pdfChanged) {
+    state.pdfMtimeNs = d.pdfMtimeNs;
+    if (state.paper) {
+      state.paper.pdfMtimeNs = d.pdfMtimeNs;
+      if (d.pdfMtimeNs > 0 && !state.paper.pdfPath) {
+        await loadPaper(state.paper.texPath);
+        return;
+      }
+    }
+    if (state.activeView === 'pdf' && d.pdfMtimeNs > 0) {
+      await loadPdfDocument(true);
+      toast('PDF 已重新编译，已自动刷新');
+    }
+  }
+}
+
+// Single-leader SSE coordination across same-origin frames (prevents HTTP/1.1 6-connection deadlock)
+const SYNC_CHANNEL_NAME = 'lr-sync-v1';
+const SSE_LOCK_NAME = 'lr-sse-leader';
+const frameId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+const syncChannel = (!IS_MCP_APP && typeof BroadcastChannel === 'function')
+  ? new BroadcastChannel(SYNC_CHANNEL_NAME)
+  : null;
+let activeEventSource = null;
+let sseConnected = false;
+let sseLeaderTexPath = '';
+let sseIsLeader = false;
+let sseLockRelease = null;
+let sseLockToken = 0;
+let sseAliveTimer = null;
+let sseConnectTimer = null;
+let sseFallbackLeaseTimer = null;
+let sseLastLeaderSeenAt = 0;
+let sseLastLeaderTexPath = '';
+
+function postSyncMsg(msg) {
+  if (!syncChannel) return;
+  try { syncChannel.postMessage({ ...msg, from: frameId }); } catch {}
+}
+
+function closeEventStream(releaseLock = true) {
+  clearTimeout(sseConnectTimer);
+  sseConnectTimer = null;
+  clearTimeout(sseFallbackLeaseTimer);
+  sseFallbackLeaseTimer = null;
+  clearInterval(sseAliveTimer);
+  sseAliveTimer = null;
+  if (releaseLock) sseLockToken++;
+  try {
+    if (activeEventSource) {
+      activeEventSource.close();
+      activeEventSource = null;
+    }
+  } catch {
+    activeEventSource = null;
+  }
+  sseConnected = false;
+  sseLeaderTexPath = '';
+  if (releaseLock && sseIsLeader) {
+    sseIsLeader = false;
+    const rel = sseLockRelease;
+    sseLockRelease = null;
+    if (typeof rel === 'function') {
+      try { rel(); } catch {}
+    }
+    postSyncMsg({ type: 'leader-released' });
+  }
+}
+
+function openLeaderEventSource(texPath) {
+  if (IS_MCP_APP || document.hidden || typeof window.EventSource !== 'function' || !texPath) return;
+  try {
+    if (activeEventSource) { activeEventSource.close(); activeEventSource = null; }
+  } catch {
+    activeEventSource = null;
+  }
+  sseConnected = false;
+  sseLeaderTexPath = texPath;
+  try {
+    const es = new EventSource(`/api/events?tex=${encodeURIComponent(texPath)}`);
+    activeEventSource = es;
+    es.onopen = () => {
+      if (activeEventSource !== es) return;
+      sseConnected = true;
+      postSyncMsg({ type: 'leader-alive', texPath });
+    };
+    es.addEventListener('tick', (ev) => {
+      if (activeEventSource !== es) return;
+      let payload = null;
+      try { payload = JSON.parse(ev.data); } catch { return; }
+      postSyncMsg({ type: 'tick', texPath, data: payload });
+      if (!state.autoReload || !state.paper || mtimeChecking || document.hidden) return;
+      if (Date.now() - lastResizeAt < 600) return;
+      mtimeChecking = true;
+      handleTickPayload(payload).finally(() => { mtimeChecking = false; });
+    });
+    es.onerror = () => {
+      if (activeEventSource !== es) return;
+      sseConnected = false;
+      if (es.readyState === EventSource.CLOSED) {
+        closeEventStream(true);
+      }
+    };
+    clearInterval(sseAliveTimer);
+    sseAliveTimer = setInterval(() => {
+      if (sseIsLeader && sseConnected && !document.hidden && sseLeaderTexPath) {
+        postSyncMsg({ type: 'leader-alive', texPath: sseLeaderTexPath });
+      }
+    }, 12000);
+  } catch {
+    sseConnected = false;
+    closeEventStream(true);
+  }
+}
+
+function connectEventStream(texPath) {
+  if (IS_MCP_APP || typeof window.EventSource !== 'function' || !texPath || document.hidden) return;
+  if (sseIsLeader && activeEventSource && sseLeaderTexPath === texPath) return;
+  if (sseIsLeader && sseLeaderTexPath !== texPath) {
+    openLeaderEventSource(texPath);
+    return;
+  }
+  const token = ++sseLockToken;
+  if (navigator.locks && typeof navigator.locks.request === 'function') {
+    navigator.locks.request(SSE_LOCK_NAME, { ifAvailable: true }, (lock) => {
+      if (!lock) return;
+      if (token !== sseLockToken || document.hidden || IS_MCP_APP || !state.paper) return;
+      const targetTex = state.paper.texPath || texPath;
+      sseIsLeader = true;
+      return new Promise((resolve) => {
+        sseLockRelease = resolve;
+        openLeaderEventSource(targetTex);
+      });
+    }).catch(() => {});
+    return;
+  }
+  if (syncChannel) {
+    const probeAt = Date.now();
+    postSyncMsg({ type: 'who-is-leader' });
+    clearTimeout(sseFallbackLeaseTimer);
+    sseFallbackLeaseTimer = setTimeout(() => {
+      if (token !== sseLockToken || document.hidden || IS_MCP_APP || !state.paper) return;
+      if (sseLastLeaderSeenAt >= probeAt) return;
+      sseIsLeader = true;
+      openLeaderEventSource(state.paper.texPath || texPath);
+    }, 150);
+    return;
+  }
+  sseIsLeader = true;
+  openLeaderEventSource(texPath);
+}
+
+function scheduleEventStream(texPath) {
+  if (IS_MCP_APP || !texPath || document.hidden) return;
+  clearTimeout(sseConnectTimer);
+  sseConnectTimer = setTimeout(() => {
+    sseConnectTimer = null;
+    if (!document.hidden && state.paper && state.paper.texPath === texPath) {
+      connectEventStream(texPath);
+    }
+  }, 60);
+}
+
+if (syncChannel) {
+  syncChannel.onmessage = (ev) => {
+    const msg = ev && ev.data;
+    if (!msg || msg.from === frameId) return;
+    if (msg.type === 'who-is-leader') {
+      if (sseIsLeader && !document.hidden && sseLeaderTexPath) {
+        postSyncMsg({ type: 'leader-alive', texPath: sseLeaderTexPath });
+      }
+      return;
+    }
+    if (msg.type === 'leader-alive') {
+      sseLastLeaderSeenAt = Date.now();
+      sseLastLeaderTexPath = msg.texPath || '';
+      return;
+    }
+    if (msg.type === 'leader-released') {
+      sseLastLeaderSeenAt = 0;
+      sseLastLeaderTexPath = '';
+      if (!document.hidden && state.paper && !sseIsLeader) {
+        scheduleEventStream(state.paper.texPath);
+      }
+      return;
+    }
+    if (msg.type === 'tick' && msg.data) {
+      sseLastLeaderSeenAt = Date.now();
+      sseLastLeaderTexPath = msg.texPath || '';
+      if (!state.autoReload || !state.paper || mtimeChecking || document.hidden) return;
+      if (Date.now() - lastResizeAt < 600) return;
+      const d = msg.data;
+      const globalChange = Boolean(
+        d.restarting
+        || (d.uiRev && window.__LATEX_READER_UI_REV__ && d.uiRev !== window.__LATEX_READER_UI_REV__)
+        || (d.serverRev && window.__LATEX_READER_SERVER_REV__ && d.serverRev !== window.__LATEX_READER_SERVER_REV__)
+        || (d.activeTex && d.activeTex !== state.paper.texPath),
+      );
+      if (!globalChange && msg.texPath !== state.paper.texPath) return;
+      mtimeChecking = true;
+      handleTickPayload(d).finally(() => { mtimeChecking = false; });
+    }
+  };
+}
+
+if (!IS_MCP_APP) {
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      closeEventStream(true);
+    } else if (state.paper) {
+      checkMtimeTick(true);
+      scheduleEventStream(state.paper.texPath);
+    }
+  });
+  window.addEventListener('pagehide', () => closeEventStream(true));
+  window.addEventListener('beforeunload', () => closeEventStream(true));
+}
+
+async function checkMtimeTick(force = false) {
   if (!state.autoReload || !state.paper || mtimeChecking || document.hidden) return;
-  if (Date.now() - lastResizeAt < 600) return;
+  const followerCovered = Boolean(
+    !IS_MCP_APP
+    && sseLastLeaderTexPath === state.paper.texPath
+    && (Date.now() - sseLastLeaderSeenAt) < 25000,
+  );
+  if (!force && (sseConnected || followerCovered) && !IS_MCP_APP) return;
+  if (!force && Date.now() - lastResizeAt < 600) return;
+  if (!IS_MCP_APP && !sseIsLeader && !followerCovered) {
+    scheduleEventStream(state.paper.texPath);
+  }
   mtimeChecking = true;
   try {
     const res = await callTool('app_check_mtime', { tex_path: state.paper.texPath });
@@ -1878,9 +3888,24 @@ async function checkMtimeTick() {
     }
     const revChanged = Boolean(d.diffRev && state.diffRev && d.diffRev !== state.diffRev);
     const mtimeChanged = Boolean(d.ok && d.mtime && d.mtime !== state.paper.mtime);
+    const pdfChanged = Boolean(d.ok && typeof d.pdfMtimeNs === 'number' && d.pdfMtimeNs !== state.pdfMtimeNs);
     if (mtimeChanged || revChanged) {
       await loadPaper(state.paper.texPath);
       toast('检测到更新，已热刷新');
+    }
+    if (pdfChanged) {
+      state.pdfMtimeNs = d.pdfMtimeNs;
+      if (state.paper) {
+        state.paper.pdfMtimeNs = d.pdfMtimeNs;
+        if (d.pdfMtimeNs > 0 && !state.paper.pdfPath) {
+          await loadPaper(state.paper.texPath);
+          return;
+        }
+      }
+      if (state.activeView === 'pdf' && d.pdfMtimeNs > 0) {
+        await loadPdfDocument(true);
+        toast('PDF 已重新编译，已自动刷新');
+      }
     }
   } catch {} finally {
     mtimeChecking = false;
@@ -1945,12 +3970,16 @@ el('paperSelect').onchange = (e) => {
 el('btnClosePathBar').onclick = () => el('pathBar').classList.add('hidden');
 
 el('btnToc').onclick = () => {
+  userToggledToc = true;
   el('tocPane').classList.toggle('hidden');
   el('btnToc').classList.toggle('active');
+  syncResizerVisibility();
 };
 el('btnComments').onclick = () => {
+  userToggledComments = true;
   el('commentsPane').classList.toggle('hidden');
   el('btnComments').classList.toggle('active');
+  syncResizerVisibility();
 };
 el('btnAuto').onclick = () => {
   state.autoReload = !state.autoReload;
@@ -1958,12 +3987,356 @@ el('btnAuto').onclick = () => {
 };
 el('btnFontDown').onclick = () => {
   state.fontSize = Math.max(12, state.fontSize - 1);
+  saveLayoutPreference('lr_font_size', state.fontSize);
   document.documentElement.style.setProperty('--lr-font-size', `${state.fontSize}px`);
 };
 el('btnFontUp').onclick = () => {
   state.fontSize = Math.min(22, state.fontSize + 1);
+  saveLayoutPreference('lr_font_size', state.fontSize);
   document.documentElement.style.setProperty('--lr-font-size', `${state.fontSize}px`);
 };
+function stepPageWidth(delta) {
+  const sheet = el('paperSheet');
+  const pane = el('readerPane');
+  const availW = Math.max(600, Math.round((pane ? pane.clientWidth : window.innerWidth) - 48));
+  const curW = state.pageWidth === 'full'
+    ? availW
+    : (typeof state.pageWidth === 'number' ? state.pageWidth : Math.round(sheet ? sheet.getBoundingClientRect().width : (state.twoCol ? 1120 : 840)));
+  if (delta > 0) {
+    if (state.pageWidth === 'full') {
+      toast('页面宽度：已铺满');
+      return;
+    }
+    const next = curW + delta;
+    state.pageWidth = next >= availW - 12 ? 'full' : Math.min(1800, next);
+  } else {
+    const base = state.pageWidth === 'full' ? Math.min(1600, availW) : curW;
+    state.pageWidth = Math.max(520, base + delta);
+  }
+  saveLayoutPreference('lr_page_width', state.pageWidth);
+  applyLayoutPreferences();
+  toast(state.pageWidth === 'full' ? '页面宽度：铺满' : `页面宽度：${state.pageWidth}px`);
+}
+const resetPageWidth = () => {
+  state.pageWidth = null;
+  saveLayoutPreference('lr_page_width', null);
+  applyLayoutPreferences();
+  toast('页面宽度已恢复默认');
+};
+el('btnWidthDown').onclick = () => stepPageWidth(-80);
+el('btnWidthUp').onclick = () => stepPageWidth(80);
+el('btnWidthDown').ondblclick = resetPageWidth;
+el('btnWidthUp').ondblclick = resetPageWidth;
+el('btnPaperMode').onclick = () => {
+  state.paperMode = !state.paperMode;
+  try { window.localStorage.setItem('lr_paper_mode', state.paperMode ? '1' : '0'); } catch {}
+  syncPaperLayoutClasses();
+  toast(state.paperMode ? '已切换到论文纸张排版模式' : '已切换到现代紧凑阅读模式');
+};
+el('btnTwoCol').onclick = () => {
+  state.twoCol = !state.twoCol;
+  syncPaperLayoutClasses();
+  toast(state.twoCol ? '已开启双栏学术版面预览' : '已切回单栏精修视图');
+};
+
+// Phase 4: Offline Virtualized PDF Dual-View (real Web Worker, 6-page window eviction, 16M px DPR cap, SyncTeX)
+const pdfState = {
+  lib: null,
+  doc: null,
+  texPath: '',
+  totalPages: 0,
+  pageSizes: [],
+  boxes: [],
+  mounted: new Map(),
+  zoomMode: 'fit',
+  zoomScale: 1.0,
+  loadSeq: 0,
+  scrollRaf: 0,
+  currentPage: 1,
+};
+const PDF_MAX_MOUNTED = 6;
+const PDF_MAX_CANVAS_PIXELS = 16777216;
+
+function pdfComputeDprBox(cssW, cssH) {
+  const rawDpr = Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
+  const effDpr = Math.min(rawDpr, Math.sqrt(PDF_MAX_CANVAS_PIXELS / Math.max(1, cssW * cssH)));
+  const w = Math.max(1, Math.floor(cssW * effDpr));
+  const h = Math.max(1, Math.floor(cssH * effDpr));
+  return { width: w, height: h, scaleX: w / Math.max(1, cssW), scaleY: h / Math.max(1, cssH) };
+}
+
+function pdfBaseScaleFor(pageW) {
+  const scroller = el('pdfScroller');
+  const avail = Math.max(320, (scroller ? scroller.clientWidth : 760) - 44);
+  if (pdfState.zoomMode === 'fit') {
+    return Math.max(0.55, Math.min(2.0, avail / Math.max(1, pageW)));
+  }
+  return Math.max(0.45, Math.min(2.6, pdfState.zoomScale));
+}
+
+function pdfUnmountPage(pageNum) {
+  const entry = pdfState.mounted.get(pageNum);
+  if (!entry) return;
+  entry.drawId++;
+  try { entry.renderTask?.cancel(); } catch {}
+  entry.renderTask = null;
+  if (entry.canvas) {
+    entry.canvas.width = 0;
+    entry.canvas.height = 0;
+    entry.canvas.remove();
+  }
+  entry.slot.remove();
+  pdfState.mounted.delete(pageNum);
+}
+
+function pdfUnmountAll() {
+  for (const pn of [...pdfState.mounted.keys()]) pdfUnmountPage(pn);
+}
+
+async function pdfDrawPage(pageNum, entry) {
+  const doc = pdfState.doc;
+  const drawId = ++entry.drawId;
+  if (!doc) return;
+  try {
+    const page = await doc.getPage(pageNum);
+    if (entry.drawId !== drawId || pdfState.doc !== doc) return;
+    const scale = entry.scale;
+    const vp = page.getViewport({ scale });
+    const px = pdfComputeDprBox(vp.width, vp.height);
+    const canvas = entry.canvas;
+    canvas.width = px.width;
+    canvas.height = px.height;
+    canvas.style.width = `${vp.width}px`;
+    canvas.style.height = `${vp.height}px`;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const transform = (px.scaleX === 1 && px.scaleY === 1) ? null : [px.scaleX, 0, 0, px.scaleY, 0, 0];
+    const task = page.render({ canvasContext: ctx, viewport: vp, transform });
+    entry.renderTask = task;
+    await task.promise;
+    if (entry.drawId === drawId) entry.renderTask = null;
+  } catch (err) {
+    if (err && err.name === 'RenderingCancelledException') return;
+  }
+}
+
+function pdfMountPage(box) {
+  const stage = el('pdfStage');
+  if (!stage || pdfState.mounted.has(box.page)) return;
+  const slot = document.createElement('div');
+  slot.className = 'pdf-page-slot' + (state.paper && state.paper.hasSynctex ? ' synctex-ready' : '');
+  slot.dataset.page = String(box.page);
+  slot.style.top = `${box.top}px`;
+  slot.style.width = `${box.width}px`;
+  slot.style.height = `${box.height}px`;
+  const canvas = document.createElement('canvas');
+  const badge = document.createElement('span');
+  badge.className = 'pdf-page-badge';
+  badge.textContent = `${box.page} / ${pdfState.totalPages}`;
+  slot.append(canvas, badge);
+  stage.appendChild(slot);
+  const entry = { slot, canvas, scale: box.scale, renderTask: null, drawId: 0 };
+  pdfState.mounted.set(box.page, entry);
+  pdfDrawPage(box.page, entry);
+}
+
+function pdfLayoutStage(preserveRatio = false) {
+  const stage = el('pdfStage');
+  const scroller = el('pdfScroller');
+  if (!stage || !pdfState.pageSizes.length) return;
+  const prevTop = scroller ? scroller.scrollTop : 0;
+  const prevH = Math.max(1, stage.offsetHeight || 1);
+  pdfUnmountAll();
+  const boxes = [];
+  let y = 10;
+  let maxW = 0;
+  for (let i = 0; i < pdfState.pageSizes.length; i++) {
+    const sz = pdfState.pageSizes[i];
+    const sc = pdfBaseScaleFor(sz.width);
+    const w = Math.round(sz.width * sc);
+    const h = Math.round(sz.height * sc);
+    boxes.push({ page: i + 1, top: y, bottom: y + h, width: w, height: h, scale: sc });
+    if (w > maxW) maxW = w;
+    y += h + 14;
+  }
+  pdfState.boxes = boxes;
+  stage.style.width = `${Math.max(maxW, 300)}px`;
+  stage.style.height = `${Math.max(y + 12, 200)}px`;
+  el('pdfZoomLabel').textContent = pdfState.zoomMode === 'fit' ? '适配' : `${Math.round(pdfState.zoomScale * 100)}%`;
+  if (preserveRatio && scroller && prevTop > 0) {
+    scroller.scrollTop = Math.round((prevTop / prevH) * y);
+  }
+  syncPdfMounted();
+}
+
+function syncPdfMounted() {
+  if (!pdfState.doc || !pdfState.boxes.length || state.activeView !== 'pdf') return;
+  const scroller = el('pdfScroller');
+  if (!scroller) return;
+  const top = scroller.scrollTop;
+  const viewH = Math.max(scroller.clientHeight || 600, 300);
+  const bot = top + viewH;
+  const dist = (b) => (b.bottom < top ? top - b.bottom : b.top > bot ? b.top - bot : 0);
+  const nearby = pdfState.boxes
+    .filter((b) => b.bottom > top - viewH && b.top < bot + viewH)
+    .sort((a, b) => dist(a) - dist(b) || a.page - b.page);
+  const visibleCnt = nearby.filter((b) => dist(b) === 0).length;
+  const want = nearby.slice(0, Math.max(PDF_MAX_MOUNTED, visibleCnt));
+  const wantSet = new Set(want.map((b) => b.page));
+  for (const pn of [...pdfState.mounted.keys()]) {
+    if (!wantSet.has(pn)) pdfUnmountPage(pn);
+  }
+  for (const b of want) {
+    if (!pdfState.mounted.has(b.page)) pdfMountPage(b);
+  }
+  let bestPg = pdfState.currentPage;
+  let bestVis = -1;
+  for (const b of want) {
+    const ov = Math.min(bot, b.bottom) - Math.max(top, b.top);
+    if (ov > bestVis) { bestVis = ov; bestPg = b.page; }
+  }
+  pdfState.currentPage = bestPg;
+  el('pdfPageInfo').textContent = `第 ${bestPg} / ${pdfState.totalPages} 页`;
+}
+
+async function ensurePdfJsLoaded() {
+  if (pdfState.lib) return pdfState.lib;
+  const mod = await import('/pdfjs/pdf.min.mjs');
+  const lib = mod.default || mod;
+  if (lib.GlobalWorkerOptions) {
+    lib.GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.mjs';
+  }
+  pdfState.lib = lib;
+  return lib;
+}
+
+async function loadPdfDocument(preserveScroll = false) {
+  if (!state.paper || !state.paper.pdfPath || IS_MCP_APP) return;
+  const seq = ++pdfState.loadSeq;
+  const switchingPdfPaper = Boolean(pdfState.texPath && pdfState.texPath !== state.paper.texPath);
+  if (switchingPdfPaper) {
+    pdfUnmountAll();
+    pdfState.boxes = [];
+    pdfState.pageSizes = [];
+    pdfState.totalPages = 0;
+    pdfState.currentPage = 1;
+    const stage = el('pdfStage');
+    if (stage) {
+      stage.style.width = '';
+      stage.style.height = '';
+    }
+    const prevDoc = pdfState.doc;
+    pdfState.doc = null;
+    pdfState.texPath = '';
+    if (prevDoc) prevDoc.destroy().catch(() => {});
+  }
+  el('pdfPageInfo').textContent = '正在加载 PDF…';
+  el('pdfSynctexHint').style.display = state.paper.hasSynctex ? 'inline' : 'none';
+  try {
+    const lib = await ensurePdfJsLoaded();
+    const url = `/api/pdf?tex=${encodeURIComponent(state.paper.texPath)}&t=${state.pdfMtimeNs || Date.now()}`;
+    const nextDoc = await lib.getDocument({ url }).promise;
+    if (seq !== pdfState.loadSeq) {
+      await nextDoc.destroy().catch(() => {});
+      return;
+    }
+    if (pdfState.doc) {
+      pdfUnmountAll();
+      await pdfState.doc.destroy().catch(() => {});
+    }
+    pdfState.doc = nextDoc;
+    pdfState.texPath = state.paper.texPath;
+    pdfState.totalPages = nextDoc.numPages;
+    const sizes = [];
+    for (let i = 1; i <= nextDoc.numPages; i++) {
+      const pg = await nextDoc.getPage(i);
+      const vp = pg.getViewport({ scale: 1.0 });
+      sizes.push({ width: vp.width, height: vp.height });
+    }
+    if (seq !== pdfState.loadSeq) return;
+    pdfState.pageSizes = sizes;
+    pdfLayoutStage(preserveScroll);
+  } catch (err) {
+    el('pdfPageInfo').textContent = `PDF 加载失败: ${(err && err.message) || err}`;
+  }
+}
+
+function switchActiveView(mode) {
+  state.activeView = mode === 'pdf' ? 'pdf' : 'tex';
+  const isPdf = state.activeView === 'pdf';
+  el('readerPane').style.display = isPdf ? 'none' : '';
+  el('pdfPane').classList.toggle('hidden', !isPdf);
+  el('btnViewTex').classList.toggle('active', !isPdf);
+  el('btnViewPdf').classList.toggle('active', isPdf);
+  if (isPdf && state.paper) {
+    if (!pdfState.doc || pdfState.texPath !== state.paper.texPath) {
+      loadPdfDocument(false);
+    } else {
+      pdfLayoutStage(true);
+    }
+  }
+}
+
+el('btnViewTex').onclick = () => switchActiveView('tex');
+el('btnViewPdf').onclick = () => switchActiveView('pdf');
+el('btnPdfZoomIn').onclick = () => {
+  const cur = pdfState.zoomMode === 'fit' ? (pdfState.boxes[0]?.scale || 1.0) : pdfState.zoomScale;
+  pdfState.zoomMode = 'manual';
+  pdfState.zoomScale = Math.min(2.6, Math.round((cur + 0.15) * 100) / 100);
+  pdfLayoutStage(true);
+};
+el('btnPdfZoomOut').onclick = () => {
+  const cur = pdfState.zoomMode === 'fit' ? (pdfState.boxes[0]?.scale || 1.0) : pdfState.zoomScale;
+  pdfState.zoomMode = 'manual';
+  pdfState.zoomScale = Math.max(0.45, Math.round((cur - 0.15) * 100) / 100);
+  pdfLayoutStage(true);
+};
+el('btnPdfFit').onclick = () => {
+  pdfState.zoomMode = 'fit';
+  pdfLayoutStage(true);
+};
+el('btnPdfReload').onclick = () => loadPdfDocument(true);
+
+el('pdfScroller').addEventListener('scroll', () => {
+  if (pdfState.scrollRaf || state.activeView !== 'pdf') return;
+  pdfState.scrollRaf = requestAnimationFrame(() => {
+    pdfState.scrollRaf = 0;
+    syncPdfMounted();
+  });
+}, { passive: true });
+
+el('pdfStage').addEventListener('click', async (e) => {
+  if (!state.paper || !state.paper.hasSynctex) return;
+  const slot = e.target.closest('.pdf-page-slot');
+  if (!slot) return;
+  const pageNum = Number(slot.dataset.page || 1);
+  const box = pdfState.boxes[pageNum - 1];
+  if (!box) return;
+  const r = slot.getBoundingClientRect();
+  const xPt = (e.clientX - r.left) / Math.max(0.01, box.scale);
+  const yPt = (e.clientY - r.top) / Math.max(0.01, box.scale);
+  const res = await callTool('app_synctex_edit', {
+    tex_path: state.paper.texPath,
+    page: pageNum,
+    x: xPt,
+    y: yPt,
+  });
+  const d = res && res.structuredContent;
+  if (!d || !d.ok) {
+    toast((d && d.error) || 'SyncTeX 未找到对应源码行');
+    return;
+  }
+  const blocks = (state.paper.blocks || []).filter((b) => b.file === d.file);
+  const dest = blocks.find((b) => b.lineStart <= d.line && d.line <= b.lineEnd)
+    || blocks.reduce((best, b) => (!best || Math.abs(b.lineStart - d.line) < Math.abs(best.lineStart - d.line) ? b : best), null);
+  switchActiveView('tex');
+  if (dest) {
+    requestAnimationFrame(() => jumpToDomId(dest.id, true, 'center'));
+    toast(`SyncTeX 已定位到 ${d.file}:L${d.line}`);
+  } else {
+    toast(`SyncTeX 对应 ${d.file}:L${d.line}`);
+  }
+});
 el('btnLoad').onclick = () => loadPaper(el('texPathInput').value.trim());
 el('btnRefresh').onclick = () => {
   state.figBust++;
@@ -2118,7 +4491,10 @@ el('readerPane').addEventListener('scroll', () => {
 // Re-sync TOC after lazy figures finish loading and shift block heights
 let imgResyncTimer = null;
 el('paperSheet').addEventListener('load', (e) => {
-  if (!e.target || e.target.tagName !== 'IMG') return;
+  const img = e.target;
+  if (!img || img.tagName !== 'IMG') return;
+  const wrap = img.closest('.fig-img-wrap, .tikz-img-wrap');
+  if (wrap) markMediaWrapLoaded(wrap);
   clearTimeout(imgResyncTimer);
   imgResyncTimer = setTimeout(() => {
     if (Date.now() - lastResizeAt >= 300) syncTocFromScroll(false);
@@ -2156,11 +4532,32 @@ async function saveComposer() {
 el('paperSheet').addEventListener('error', (e) => {
   const img = e.target;
   if (!img || img.tagName !== 'IMG') return;
-  const alt = img.getAttribute('alt') || '';
-  const note = document.createElement('div');
-  note.style.cssText = 'font-size:11.5px;color:var(--lr-danger);padding:8px 0;';
-  note.textContent = `图片加载失败: ${alt}`;
-  img.replaceWith(note);
+  if (!img.getAttribute('src')) return;
+  const tikzWrap = img.closest('.tikz-img-wrap');
+  if (tikzWrap || img.dataset.tikzHash || img.dataset.mcpTikz) {
+    const hash = img.dataset.tikzHash || img.dataset.mcpTikz || (tikzWrap && tikzWrap.dataset.tikzHash) || '';
+    const bid = img.dataset.tikzBid || (tikzWrap && tikzWrap.dataset.tikzBid) || '';
+    if (tikzWrap) {
+      showTikzError(tikzWrap, hash, bid, '渲染失败或引擎不可用');
+    } else {
+      const box = document.createElement('div');
+      box.className = 'tikz-status tikz-error';
+      box.innerHTML = `<span>TikZ 图形编译未就绪</span><div class="tikz-error-actions">${bid ? `<button class="btn sm" data-act="toggle-raw" data-bid="${escapeHtml(bid)}">查看源码</button>` : ''}${hash ? `<button class="btn sm" data-act="retry-tikz" data-hash="${escapeHtml(hash)}" data-bid="${escapeHtml(bid)}">重试</button>` : ''}</div>`;
+      img.replaceWith(box);
+    }
+    return;
+  }
+  const figWrap = img.closest('.fig-img-wrap');
+  const rel = img.dataset.figRel || img.dataset.mcpFig || (figWrap && figWrap.dataset.figRel) || img.getAttribute('alt') || '';
+  const bid = img.dataset.figBid || (figWrap && figWrap.dataset.figBid) || '';
+  if (figWrap) {
+    showFigureError(figWrap, rel, bid, '');
+  } else {
+    const note = document.createElement('div');
+    note.className = 'fig-error-box';
+    note.innerHTML = `<span class="fig-error-msg">图片加载失败：<code>${escapeHtml(rel)}</code></span>`;
+    img.replaceWith(note);
+  }
 }, true);
 
 el('paperSheet').addEventListener('keydown', (e) => {
@@ -2190,6 +4587,34 @@ el('paperSheet').addEventListener('click', async (e) => {
     if (state.openDiffBlocks.has(bid)) state.openDiffBlocks.delete(bid);
     else state.openDiffBlocks.add(bid);
     if (!updateSingleBlockDom(bid)) renderPaper();
+  } else if (act === 'revert-block') {
+    if (!state.paper) return;
+    const bid = actEl.dataset.bid;
+    const blk = findBlockById(bid);
+    if (!blk) return;
+    const anchor = captureScrollAnchor();
+    const res = await callTool('app_revert_block', {
+      tex_path: state.paper.texPath,
+      block_id: bid,
+      diff_mode: state.diffMode || undefined,
+      expected_raw_tex: blk.rawTex,
+    });
+    const d = res && res.structuredContent;
+    if (d && d.ok) {
+      state.paper = d.paper;
+      state.comments = d.comments || [];
+      state.recent = d.recent || state.recent;
+      state.diffRev = d.diffRev || null;
+      state.openDiffBlocks.delete(bid);
+      rebuildCommentBlockMap();
+      renderPaper();
+      renderComments();
+      restoreScrollAnchor(anchor);
+      if (typeof window.__lrAfterRevert === 'function') window.__lrAfterRevert(d);
+      toast(`已撤销 ${d.revertedFile || blk.file} 中该块的修改`);
+    } else {
+      toast((d && d.error) || '撤销失败');
+    }
   } else if (act === 'add-comment') {
     const blk = findBlockById(actEl.dataset.bid);
     if (!blk) return;
@@ -2211,8 +4636,12 @@ el('paperSheet').addEventListener('click', async (e) => {
     if (card) card.scrollIntoView({ behavior: 'auto', block: 'center' });
   } else if (act === 'open-line') {
     const loc = `${actEl.dataset.file}:L${actEl.dataset.line}`;
-    try { await navigator.clipboard.writeText(loc); } catch {}
-    toast(`已复制定位: ${loc}`);
+    if (IS_MCP_APP && await openSourceInHostAuxPane(actEl.dataset.file)) {
+      toast(`已在侧栏打开 ${actEl.dataset.file}（L${actEl.dataset.line}）`);
+    } else {
+      try { await navigator.clipboard.writeText(loc); } catch {}
+      toast(`已复制定位: ${loc}`);
+    }
   } else if (act === 'toggle-fig') {
     const rel = actEl.dataset.rel;
     const bid = actEl.dataset.bid;
@@ -2225,6 +4654,50 @@ el('paperSheet').addEventListener('click', async (e) => {
       else state.hiddenFigs.add(rel);
     }
     if (!updateSingleBlockDom(bid)) renderPaper();
+  } else if (act === 'retry-fig') {
+    const wrap = actEl.closest('.fig-img-wrap');
+    const rel = actEl.dataset.rel || (wrap && wrap.dataset.figRel) || '';
+    const bid = actEl.dataset.bid || (wrap && wrap.dataset.figBid) || '';
+    if (!wrap || !rel || !state.paper) return;
+    clearMediaWatchdog(wrap);
+    wrap.classList.remove('is-error');
+    wrap.classList.add('is-loading');
+    const img = document.createElement('img');
+    img.decoding = 'async';
+    img.alt = rel;
+    img.dataset.figRel = rel;
+    img.dataset.figBid = bid;
+    if (IS_MCP_APP) {
+      img.dataset.mcpFig = rel;
+      wrap.replaceChildren(img);
+      hydrateMcpFigureImg(img, true);
+    } else {
+      img.src = figureUrl(rel, Date.now());
+      wrap.replaceChildren(img);
+      startMediaWatchdog(wrap, img, false);
+    }
+  } else if (act === 'retry-tikz') {
+    const wrap = actEl.closest('.tikz-img-wrap');
+    const hash = actEl.dataset.hash || (wrap && wrap.dataset.tikzHash) || '';
+    const bid = actEl.dataset.bid || (wrap && wrap.dataset.tikzBid) || '';
+    if (!wrap || !hash || !state.paper) return;
+    clearMediaWatchdog(wrap);
+    wrap.classList.remove('is-error');
+    wrap.classList.add('is-loading');
+    const img = document.createElement('img');
+    img.decoding = 'async';
+    img.alt = `TikZ ${hash}`;
+    img.dataset.tikzHash = hash;
+    img.dataset.tikzBid = bid;
+    if (IS_MCP_APP) {
+      img.dataset.mcpTikz = hash;
+      wrap.replaceChildren(img);
+      hydrateMcpTikzImg(img, true);
+    } else {
+      img.src = tikzUrl(hash, Date.now());
+      wrap.replaceChildren(img);
+      startMediaWatchdog(wrap, img, true);
+    }
   }
 });
 
@@ -2267,6 +4740,22 @@ el('commentsList').addEventListener('click', async (e) => {
       if (!updateSingleBlockDom(actEl.dataset.bid)) renderPaper();
       renderComments();
       toast('批注已更新');
+    }
+  } else if (act === 'send-one-chat') {
+    const c = state.comments.find((x) => x.id === actEl.dataset.cid);
+    if (!c) return;
+    const commentsPath = buildCommentsFilePath();
+    const txt = `[latex-reader] 请仅处理 ${state.paper.texPath} 中批注 ${c.id}（${c.file}:L${c.lineStart}-${c.lineEnd}）：「${c.note}」，直接用内置 read_file / edit_file 读写 ${commentsPath} 并回写回复与 resolved 状态，无需调用 MCP 工具或刷新阅读器。`;
+    if (await sendToMcpChat(txt)) toast(`已发送批注 ${c.id} 到对话`);
+    else toast('发送失败，请使用「复制本条」');
+  } else if (act === 'attach-one-ctx') {
+    const c = state.comments.find((x) => x.id === actEl.dataset.cid);
+    if (!c) return;
+    const txt = `LaTeX 批注 ${c.id} (${c.file}:L${c.lineStart}-${c.lineEnd})\n引用：${c.quote}\n批注：${c.note}`;
+    if (await attachToMcpContext(`LaTeX 批注 ${c.file}:L${c.lineStart}`, txt, c.note)) {
+      toast('已附到对话输入框');
+    } else {
+      toast('附加失败');
     }
   } else if (act === 'copy-one') {
     const c = state.comments.find((x) => x.id === actEl.dataset.cid);
@@ -2315,7 +4804,7 @@ let pendingSel = null;
 el('paperSheet').addEventListener('mouseover', (e) => {
   if (isPointerDownInReader && e.buttons === 0) {
     isPointerDownInReader = false;
-    if (el('selPopover').style.display !== 'block') {
+    if (el('selPopover').style.display === 'none' || !el('selPopover').style.display) {
       document.body.classList.remove('lr-selecting');
     }
   }
@@ -2338,7 +4827,7 @@ function hideSelectionPopover() {
 function endReaderPointer() {
   if (!isPointerDownInReader) return;
   isPointerDownInReader = false;
-  if (el('selPopover').style.display !== 'block') {
+  if (el('selPopover').style.display === 'none' || !el('selPopover').style.display) {
     document.body.classList.remove('lr-selecting');
   }
 }
@@ -2383,7 +4872,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 el('readerPane').addEventListener('scroll', () => {
-  if (el('selPopover').style.display === 'block') hideSelectionPopover();
+  if (el('selPopover').style.display && el('selPopover').style.display !== 'none') hideSelectionPopover();
 }, { passive: true });
 
 // Selection floating popover
@@ -2409,12 +4898,12 @@ el('readerPane').addEventListener('mouseup', () => {
     blockId: blk.id, file: blk.file, lineStart: blk.lineStart, lineEnd: blk.lineEnd,
     quote: text.slice(0, 300),
   };
-  pop.style.left = `${Math.max(12, Math.min(window.innerWidth - 150, rect.left))}px`;
-  pop.style.top = `${Math.max(10, rect.top - 34)}px`;
-  pop.style.display = 'block';
+  pop.style.left = `${Math.max(12, Math.min(window.innerWidth - 220, rect.left))}px`;
+  pop.style.top = `${Math.max(10, rect.top - 36)}px`;
+  pop.style.display = 'inline-flex';
 });
 
-el('selPopover').onclick = () => {
+el('btnSelComment').onclick = () => {
   if (!pendingSel) return;
   document.body.classList.remove('lr-selecting');
   const prevBid = state.activeComposer && state.activeComposer.blockId;
@@ -2425,11 +4914,38 @@ el('selPopover').onclick = () => {
   if (!updateSingleBlockDom(pendingSel.blockId)) renderPaper();
 };
 
+el('btnSelAsk').onclick = async () => {
+  if (!pendingSel || !state.paper) return;
+  const s = pendingSel;
+  hideSelectionPopover();
+  window.getSelection()?.removeAllRanges();
+  const q = `关于论文 ${state.paper.texPath}（${s.file}:L${s.lineStart}-${s.lineEnd}）中的这段内容：\n> ${s.quote}\n\n请帮我分析或润色这段表述。`;
+  if (await sendToMcpChat(q)) toast('已发送到当前对话');
+  else toast('当前界面不支持直发对话');
+};
+
+el('btnSelAttach').onclick = async () => {
+  if (!pendingSel || !state.paper) return;
+  const s = pendingSel;
+  hideSelectionPopover();
+  window.getSelection()?.removeAllRanges();
+  const payload = `论文选段 (${state.paper.texPath} · ${s.file}:L${s.lineStart}-${s.lineEnd}):\n${s.quote}`;
+  if (await attachToMcpContext(`选段 ${s.file}:L${s.lineStart}`, payload, s.quote.slice(0, 80))) {
+    toast('已将选段附到对话输入框');
+  } else {
+    toast('当前界面不支持附加上下文');
+  }
+};
+
 el('btnSendAll').onclick = async () => {
   const open = state.comments.filter((c) => c.status === 'open');
   if (!open.length || !state.paper) return toast('没有待处理批注');
   const commentsPath = buildCommentsFilePath();
   const promptText = `[latex-reader] 我在 ${state.paper.texPath} 留下了 ${open.length} 条审阅批注，请直接用内置 read_file / edit_file 读写 ${commentsPath}（按 open 批注修改对应 .tex 行并回写回复与 resolved 状态），无需调用 MCP 工具或刷新阅读器。`;
+  if (mcpApp && mcpCaps && mcpCaps.message && await sendToMcpChat(promptText)) {
+    toast(`已将 ${open.length} 条批注直接发送给 AI 处理`);
+    return;
+  }
   try {
     await navigator.clipboard.writeText(promptText);
     toast(`已复制 ${open.length} 条批注处理指令，请在对话发送`);
@@ -2536,6 +5052,12 @@ el('btnUpdateCopy').onclick = async () => {
 el('btnUpdateOpen').onclick = async () => {
   const url = (latestUpdateStatus && latestUpdateStatus.releaseUrl) || '';
   if (!url) return;
+  if (IS_MCP_APP && mcpApp && mcpCaps && mcpCaps.openLinks && typeof mcpApp.openLink === 'function') {
+    try {
+      const linkRes = await mcpApp.openLink({ url });
+      if (!linkRes || !linkRes.isError) return;
+    } catch {}
+  }
   const res = await callTool('app_open_release', { url });
   const d = res && res.structuredContent;
   if (!d || !d.ok) {
@@ -2543,9 +5065,35 @@ el('btnUpdateOpen').onclick = async () => {
   }
 };
 
-setTimeout(() => {
-  if (!state.loadedOnce) loadPaper(initialTexParam || null);
-}, 10);
+applyLayoutPreferences();
+applyResponsivePaneDefaults();
+initPaneResizers();
+syncPaperLayoutClasses();
+if (typeof ResizeObserver === 'function' && el('pdfScroller')) {
+  let pdfResizeTimer = null;
+  new ResizeObserver(() => {
+    if (state.activeView !== 'pdf' || !pdfState.doc || !pdfState.fitWidth) return;
+    clearTimeout(pdfResizeTimer);
+    pdfResizeTimer = setTimeout(() => { layoutPdfPages(); }, 120);
+  }).observe(el('pdfScroller'));
+}
+if (IS_MCP_APP) {
+  initMcpAppBridge().then((connected) => {
+    if (!connected) {
+      el('paperSheet').innerHTML = '<div class="empty-state">MCP App 桥接初始化失败，请重新打开 LaTeX Reader 面板。</div>';
+      return;
+    }
+    setTimeout(() => {
+      if (!state.loadedOnce && !inFlightLoad) {
+        loadPaper(mcpPendingTexPath || initialTexParam || null);
+      }
+    }, 180);
+  });
+} else {
+  setTimeout(() => {
+    if (!state.loadedOnce && !inFlightLoad) loadPaper(initialTexParam || null);
+  }, 10);
+}
 
 setTimeout(() => {
   checkForUpdates(false);

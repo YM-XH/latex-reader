@@ -5,7 +5,10 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
+import secrets
 import sys
+import threading
 import time
 from typing import Any
 
@@ -42,9 +45,26 @@ def _save_turn_state(state: dict[str, Any]) -> None:
         )[:30]
         state = dict(ranked)
     TURN_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp = TURN_STATE_PATH.with_name(f"{TURN_STATE_PATH.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, TURN_STATE_PATH)
+    tmp = TURN_STATE_PATH.with_name(
+        f"{TURN_STATE_PATH.name}.{os.getpid()}.{threading.get_ident()}.{secrets.token_hex(4)}.tmp"
+    )
+    data = json.dumps(state, ensure_ascii=False, indent=2).encode("utf-8")
+    try:
+        tmp.write_bytes(data)
+        for attempt in range(8):
+            try:
+                os.replace(tmp, TURN_STATE_PATH)
+                return
+            except PermissionError:
+                if attempt == 7:
+                    raise
+                time.sleep(0.02 * (attempt + 1) + secrets.randbelow(15) / 1000.0)
+    finally:
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except OSError:
+            pass
 
 
 def _extract_path(args: dict[str, Any]) -> Path | None:
@@ -106,10 +126,31 @@ def _handle_pre_invocation(payload: dict[str, Any], conv_id: str) -> None:
         inv_num = -1
     if inv_num == 0 and conv_id:
         init_steps = payload.get("initialNumSteps", 0)
+        pre_fig_tex: str | None = None
+        pre_fig_rev = ""
+        try:
+            _ensure_server_path()
+            from comment_store import discover_default_tex  # noqa: E402
+            from diff_tracker import sync_latest_snapshots  # noqa: E402
+            from latex_parser import get_figure_revision, resolve_main_tex  # noqa: E402
+
+            active = discover_default_tex(DEFAULT_DATA_DIR)
+            if active:
+                main_tex = resolve_main_tex(active)
+                if main_tex.is_file():
+                    pre_fig_tex = str(main_tex)
+                    pre_fig_rev = get_figure_revision(main_tex)
+                    if pre_fig_rev:
+                        sync_latest_snapshots(DEFAULT_DATA_DIR, main_tex)
+        except Exception:
+            pre_fig_tex = None
+            pre_fig_rev = ""
         state = _load_turn_state()
         state[conv_id] = {
             "turnId": f"{conv_id}:{init_steps}",
             "pendingPill": None,
+            "preFigTex": pre_fig_tex,
+            "preFigRev": pre_fig_rev,
             "updatedAt": time.time(),
         }
         _save_turn_state(state)
@@ -123,13 +164,19 @@ def _handle_post_invocation(payload: dict[str, Any], conv_id: str) -> None:
         return
     state = _load_turn_state()
     entry = state.get(conv_id)
-    pending = entry.get("pendingPill") if isinstance(entry, dict) else None
-    if not isinstance(pending, dict) or not pending.get("texPath"):
+    if not isinstance(entry, dict):
+        _emit_json(empty)
+        return
+    pending = entry.get("pendingPill")
+    has_tex_pending = isinstance(pending, dict) and bool(pending.get("texPath"))
+    pre_fig_tex = str(entry.get("preFigTex") or "").strip()
+    pre_fig_rev = str(entry.get("preFigRev") or "")
+    if not has_tex_pending and not pre_fig_tex:
         _emit_json(empty)
         return
 
     model_output = str(payload.get("modelOutput") or "").strip()
-    edited_step_idx = int(pending.get("editedStepIdx") or 0)
+    edited_step_idx = int(pending.get("editedStepIdx") or 0) if has_tex_pending else 0
     resp = _find_latest_planner_response(payload, edited_step_idx)
     if resp is not None and resp.get("tool_calls"):
         _emit_json(empty)
@@ -140,33 +187,78 @@ def _handle_post_invocation(payload: dict[str, Any], conv_id: str) -> None:
         _emit_json(empty)
         return
 
-    entry["pendingPill"] = None
-    entry["updatedAt"] = time.time()
-    state[conv_id] = entry
-    _save_turn_state(state)
+    fig_only_change = False
+    if has_tex_pending:
+        entry["pendingPill"] = None
+        entry["preFigRev"] = ""
+        entry["preFigTex"] = None
+        entry["updatedAt"] = time.time()
+        state[conv_id] = entry
+        _save_turn_state(state)
+        tex_path = Path(str(pending["texPath"])).resolve()
+        main_file = str(pending.get("mainFile") or tex_path.name)
+    else:
+        # No .tex file was edited; check whether any referenced figure of the active paper changed on disk
+        entry["preFigRev"] = ""
+        entry["preFigTex"] = None
+        entry["updatedAt"] = time.time()
+        state[conv_id] = entry
+        _save_turn_state(state)
+        try:
+            _ensure_server_path()
+            from diff_tracker import _baseline_root, _load_meta, detect_figure_changes  # noqa: E402
+            from latex_parser import get_figure_revision, resolve_main_tex  # noqa: E402
+
+            tex_path = resolve_main_tex(pre_fig_tex)
+            if not tex_path.is_file():
+                _emit_json(empty)
+                return
+            cur_fig_rev = get_figure_revision(tex_path)
+            if cur_fig_rev == pre_fig_rev:
+                _emit_json(empty)
+                return
+            turn_id = str(entry.get("turnId") or "") or None
+            detected = detect_figure_changes(DEFAULT_DATA_DIR, tex_path, turn_id=turn_id, conv_id=conv_id)
+            if not detected:
+                root = _baseline_root(DEFAULT_DATA_DIR, tex_path.parent.resolve())
+                meta = _load_meta(root, tex_path.parent.resolve(), tex_path)
+                if not turn_id or meta.get("lastAiTurnId") != turn_id:
+                    _emit_json(empty)
+                    return
+            fig_only_change = True
+            main_file = tex_path.name
+        except Exception:
+            _emit_json(empty)
+            return
 
     if _SIDECAR_URL in reply_text:
         _emit_json(empty)
         return
 
-    tex_path = Path(str(pending["texPath"])).resolve()
-    main_file = str(pending.get("mainFile") or tex_path.name)
     changed_count: int | None = None
     try:
         _ensure_server_path()
-        from diff_tracker import annotate_paper_diff  # noqa: E402
+        from diff_tracker import annotate_paper_diff, detect_figure_changes  # noqa: E402
         from latex_parser import parse_latex_paper  # noqa: E402
 
+        if has_tex_pending:
+            turn_id = str(entry.get("turnId") or "") or None
+            detect_figure_changes(DEFAULT_DATA_DIR, tex_path, turn_id=turn_id, conv_id=conv_id)
         parsed = parse_latex_paper(tex_path)
         annotate_paper_diff(DEFAULT_DATA_DIR, tex_path, parsed)
         changed_count = int((parsed.get("diff") or {}).get("changedCount") or 0)
     except Exception:
         changed_count = None
 
+    if fig_only_change and (changed_count is None or changed_count <= 0):
+        _emit_json(empty)
+        return
+
     file_uri = tex_path.as_uri()
     if changed_count is not None and changed_count > 0:
+        label = "已追踪本次论文图表修改" if fig_only_change else "已追踪本次论文修改"
         md = (
-            f"已追踪本次论文修改（**{changed_count} 处变动已标色**）："
+            f"{label}（**{changed_count} 处变动已标色**）："
             f"[{main_file}]({file_uri}) · [LaTeX Reader]({_SIDECAR_URL})"
         )
     else:
@@ -193,13 +285,51 @@ def _handle_post_invocation(payload: dict[str, Any], conv_id: str) -> None:
     )
 
 
-def _resolve_owning_main_tex(edited_path: Path) -> Path:
-    """Resolve an edited subfile (e.g. sections/method.tex) back to its owning main .tex."""
+def _resolve_owning_main_tex(edited_path: Path) -> Path | None:
+    """Resolve an edited subfile or .bib file back to its owning main .tex."""
     from latex_parser import collect_paper_tex_files, resolve_main_tex  # noqa: E402
 
     cur = edited_path.resolve()
-    if cur.suffix.lower() != ".tex" or not cur.is_file():
-        return resolve_main_tex(str(cur))
+    if cur.suffix.lower() != ".tex":
+        bib_stem = cur.stem
+        bib_name = cur.name
+        bib_ref_re = re.compile(
+            r"\\(?:bibliography|addbibresource)\s*(?:\[[^\]]*\])?\s*\{[^}]*\b(?:"
+            + re.escape(bib_name)
+            + r"|"
+            + re.escape(bib_stem)
+            + r")(?:\.bib)?\b[^}]*\}",
+            re.I,
+        )
+        for cand_dir in list(cur.parents)[:3]:
+            if not cand_dir.is_dir():
+                continue
+            if cur.suffix.lower() == ".bib":
+                tex_files = sorted(
+                    (
+                        p
+                        for p in cand_dir.glob("*.tex")
+                        if p.is_file() and not p.name.lower().endswith("_backup.tex")
+                    ),
+                    key=lambda p: (p.name.lower() != "main.tex", p.name.lower()),
+                )
+                for cand_main in tex_files[:40]:
+                    try:
+                        txt = cand_main.read_text(encoding="utf-8", errors="replace")
+                        if "\\documentclass" in txt[:8192] and bib_ref_re.search(txt):
+                            return cand_main.resolve()
+                    except OSError:
+                        continue
+            try:
+                cand = resolve_main_tex(str(cand_dir))
+                if cand.is_file() and cand.suffix.lower() == ".tex":
+                    return cand.resolve()
+            except (FileNotFoundError, ValueError, OSError):
+                continue
+        return None
+
+    if not cur.is_file():
+        return None
     try:
         head = cur.read_text(encoding="utf-8", errors="replace")[:8192]
         if "\\documentclass" in head:
@@ -247,7 +377,11 @@ def _handle_post_tool_use(payload: dict[str, Any], conv_id: str) -> None:
                         from diff_tracker import record_ai_edit  # noqa: E402
 
                         main_tex = _resolve_owning_main_tex(path)
-                        if main_tex.is_file():
+                        if (
+                            main_tex is not None
+                            and main_tex.is_file()
+                            and main_tex.suffix.lower() == ".tex"
+                        ):
                             save_app_state(DEFAULT_DATA_DIR, str(main_tex))
                             if path.suffix.lower() == ".tex":
                                 state = _load_turn_state()

@@ -10,13 +10,13 @@
      ```powershell
      powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
      ```
-     如需同时注册 ChatGPT / Codex 桌面端，可运行 `.\desktop\register.ps1` 或直接运行 `.\scripts\update.ps1 -NoPause`。
+     如需同时注册 ChatGPT / Codex 桌面端，可运行 `.\desktop\register.ps1`，或运行 `.\scripts\update.ps1 -Target All -SkipPull -NoPause`。
    - **macOS / Linux**：
      ```sh
-     sh ./install.sh
+     bash ./install.sh
      ```
    - 如本机未安装 Python，安装脚本会自动通过 `uv` 引导独立运行环境，无需手工装 Python。
-3. 校验安装结果：读取 `~/.gemini/config/plugins/latex-reader/plugin.json`（及 Codex 端 `~/.codex/plugins/cache/latex-reader-local/latex-reader/<version>/.codex-plugin/plugin.json`）确认 `version` 字段与仓库一致。
+3. 校验安装结果：读取 `~/.gemini/config/plugins/latex-reader/plugin.json`（及 Codex 端 `~/.codex/plugins/cache/latex-reader-local/latex-reader/<version>/.codex-plugin/plugin.json`）确认 `version` 字段与仓库根目录 `plugin.json` 一致。
 
 ## 二、就地覆盖升级（保留全部历史记录与批注）
 
@@ -28,9 +28,9 @@
      （也可双击仓库根目录的 `Update-Reader.cmd`。）
    - **macOS / Linux**：
      ```sh
-     sh ./scripts/update.sh
+     bash ./scripts/update.sh
      ```
-2. 升级完成后，**Antigravity 侧边栏与 Codex 桌面端服务会自动检测后端与前端变更并在数秒内完成无感热重启**，无需强制退出客户端；仅在新增 MCP 工具或首次安装时才需重启客户端。
+2. 升级完成后，**Antigravity 侧边栏与 Codex 桌面端阅读器服务会自动检测后端与前端变更并在数秒内完成无感热重启**，无需强制退出客户端；若本次更新涉及 **MCP 服务端代码或工具定义变更**（或首次安装），请刷新 MCP 服务或按需重启客户端以加载新的 MCP 进程。
 3. 所有修订基线、历史记录与共享数据均存放在 `~/.local/share/latex-reader/`，论文批注存放在各论文目录的 `.latex-reader-comments.json`，覆盖升级不会丢失任何数据。
 
 ## 三、可直接复制给 Agent 的安装 / 升级提示词

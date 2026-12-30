@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -12,9 +13,15 @@ from mcp.server.fastmcp import FastMCP
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 
 SERVER_DIR = Path(__file__).resolve().parent
+PLUGIN_ROOT = SERVER_DIR.parent
+VIEWER_DIR = PLUGIN_ROOT / "sidecars" / "viewer"
+APP_HTML_PATH = PLUGIN_ROOT / "ui" / "app.html"
+APP_URI = "ui://latex-reader/app.html"
 
 if str(SERVER_DIR) not in sys.path:
     sys.path.insert(0, str(SERVER_DIR))
+if str(VIEWER_DIR) not in sys.path:
+    sys.path.insert(0, str(VIEWER_DIR))
 
 from comment_store import (  # noqa: E402
     discover_default_tex,
@@ -43,6 +50,13 @@ mcp = FastMCP("latex-reader")
 # These tools maintain local reader state or append replies. None edits the
 # manuscript, deletes user content, or communicates with an external service.
 LOCAL_UPDATE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
+# These tools modify/revert manuscript files on disk or delete user comments.
+LOCAL_DESTRUCTIVE = ToolAnnotations(
+    readOnlyHint=False,
+    destructiveHint=True,
+    idempotentHint=False,
+    openWorldHint=False,
+)
 
 
 def _result(text: str, structured: dict[str, Any], is_error: bool = False) -> CallToolResult:
@@ -153,6 +167,196 @@ def reply_latex_comment(
         )
     except (FileNotFoundError, KeyError, ValueError) as exc:
         return _result(str(exc), {"ok": False, "error": str(exc)}, is_error=True)
+
+
+def _dispatch_viewer_app(tool_name: str, tool_args: dict[str, Any]) -> CallToolResult:
+    import sidecar_server as viewer  # noqa: E402
+
+    viewer.DEFAULT_DATA_DIR = DATA_DIR
+    res = viewer._dispatch_tool(tool_name, tool_args)
+    ok = bool(res.get("ok"))
+    summary = (
+        f"{tool_name} ok"
+        if ok
+        else str(res.get("error") or f"{tool_name} failed")
+    )
+    return _result(summary, res, is_error=not ok)
+
+
+def _register_antigravity_mcp_app() -> None:
+    """Register Antigravity v2.43+ MCP App (aux_pane + global) and app-only UI helpers."""
+    from update_checker import read_plugin_version  # noqa: E402
+
+    _APP_ONLY = {"ui": {"visibility": ["app"]}}
+    _READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
+    _PANE_META = {
+        "ui": {"resourceUri": APP_URI},
+        "com.google.antigravity/ui": {
+            "entrypoints": [
+                {
+                    "type": "aux_pane",
+                    "title": "LaTeX Reader",
+                    "tabKey": "resourceUri",
+                    "hideFloatingComposer": True,
+                },
+                {
+                    "type": "global",
+                    "title": "LaTeX Reader",
+                },
+            ]
+        },
+    }
+
+    @mcp.resource(
+        APP_URI,
+        name="LaTeX Reader",
+        description="Interactive KaTeX & PDF dual-view LaTeX manuscript reader.",
+        mime_type="text/html;profile=mcp-app",
+        meta={"ui": {"prefersBorder": False}},
+    )
+    def latex_reader_app_html() -> str:
+        html = APP_HTML_PATH.read_text(encoding="utf-8")
+        ver = read_plugin_version(PLUGIN_ROOT)
+        bootstrap = (
+            "<script>"
+            "window.__LATEX_READER_MCP_APP__ = true;"
+            f"window.__LATEX_READER_VERSION__ = {json.dumps(ver)};"
+            "</script>"
+        )
+        if "</head>" in html:
+            return html.replace("</head>", f"{bootstrap}\n</head>", 1)
+        return f"{bootstrap}\n{html}"
+
+    @mcp.tool(
+        name="open_latex_reader",
+        annotations=LOCAL_UPDATE,
+        title="LaTeX Reader",
+        description="Open or focus the interactive LaTeX Reader pane (side panel or full-page view) for the active or specified .tex manuscript.",
+        meta=_PANE_META,
+        structured_output=False,
+    )
+    def open_latex_reader(tex_path: str = "") -> CallToolResult:
+        try:
+            resolved = _resolve_target_tex(tex_path or None)
+        except (FileNotFoundError, ValueError) as exc:
+            return _result(str(exc), {"ok": False, "error": str(exc)}, is_error=True)
+        if resolved is None:
+            return _result(
+                "Opened LaTeX Reader (no active paper yet; select a .tex path in the panel).",
+                {"ok": True, "texPath": ""},
+            )
+        save_app_state(DATA_DIR, str(resolved))
+        return _result(
+            f"Opened LaTeX Reader for {resolved.name}.",
+            {"ok": True, "texPath": str(resolved)},
+        )
+
+    @mcp.tool(name="app_load_paper", annotations=LOCAL_UPDATE, meta=_APP_ONLY, structured_output=False)
+    def app_load_paper(tex_path: str = "", diff_mode: str = "") -> CallToolResult:
+        a: dict[str, Any] = {}
+        if tex_path:
+            a["tex_path"] = tex_path
+        if diff_mode:
+            a["diff_mode"] = diff_mode
+        return _dispatch_viewer_app("app_load_paper", a)
+
+    @mcp.tool(name="app_check_mtime", annotations=_READ_ONLY, meta=_APP_ONLY, structured_output=False)
+    def app_check_mtime(tex_path: str = "") -> CallToolResult:
+        return _dispatch_viewer_app("app_check_mtime", {"tex_path": tex_path} if tex_path else {})
+
+    @mcp.tool(name="app_mark_reviewed", annotations=LOCAL_UPDATE, meta=_APP_ONLY, structured_output=False)
+    def app_mark_reviewed(tex_path: str = "") -> CallToolResult:
+        return _dispatch_viewer_app("app_mark_reviewed", {"tex_path": tex_path} if tex_path else {})
+
+    @mcp.tool(name="app_revert_block", annotations=LOCAL_DESTRUCTIVE, meta=_APP_ONLY, structured_output=False)
+    def app_revert_block(
+        tex_path: str = "",
+        block_id: str = "",
+        diff_mode: str = "",
+        expected_raw_tex: str | None = None,
+    ) -> CallToolResult:
+        a: dict[str, Any] = {"tex_path": tex_path, "block_id": block_id}
+        if diff_mode:
+            a["diff_mode"] = diff_mode
+        if expected_raw_tex is not None:
+            a["expected_raw_tex"] = expected_raw_tex
+        return _dispatch_viewer_app("app_revert_block", a)
+
+    @mcp.tool(name="app_add_comment", annotations=LOCAL_UPDATE, meta=_APP_ONLY, structured_output=False)
+    def app_add_comment(
+        tex_path: str,
+        file: str,
+        note: str,
+        lineStart: int = 1,
+        lineEnd: int = 1,
+        blockId: str = "",
+        quote: str = "",
+        sectionHint: str = "",
+    ) -> CallToolResult:
+        return _dispatch_viewer_app(
+            "app_add_comment",
+            {
+                "tex_path": tex_path,
+                "file": file,
+                "note": note,
+                "lineStart": lineStart,
+                "lineEnd": lineEnd,
+                "blockId": blockId,
+                "quote": quote,
+                "sectionHint": sectionHint,
+            },
+        )
+
+    @mcp.tool(name="app_update_comment", annotations=LOCAL_UPDATE, meta=_APP_ONLY, structured_output=False)
+    def app_update_comment(
+        tex_path: str,
+        comment_id: str = "",
+        id: str = "",
+        status: str | None = None,
+        note: str | None = None,
+    ) -> CallToolResult:
+        return _dispatch_viewer_app(
+            "app_update_comment",
+            {"tex_path": tex_path, "comment_id": comment_id or id, "status": status, "note": note},
+        )
+
+    @mcp.tool(name="app_delete_comment", annotations=LOCAL_DESTRUCTIVE, meta=_APP_ONLY, structured_output=False)
+    def app_delete_comment(tex_path: str, comment_id: str = "", id: str = "") -> CallToolResult:
+        return _dispatch_viewer_app(
+            "app_delete_comment",
+            {"tex_path": tex_path, "comment_id": comment_id or id},
+        )
+
+    @mcp.tool(name="app_get_figure", annotations=_READ_ONLY, meta=_APP_ONLY, structured_output=False)
+    def app_get_figure(tex_path: str, rel: str, w: int = 1000, v: str = "", b: str = "") -> CallToolResult:
+        try:
+            clamped_w = max(200, min(2000, int(w)))
+        except (TypeError, ValueError):
+            clamped_w = 1000
+        return _dispatch_viewer_app(
+            "app_get_figure",
+            {"tex_path": tex_path, "rel": rel, "w": clamped_w, "v": v, "b": b},
+        )
+
+    @mcp.tool(name="app_get_tikz", annotations=_READ_ONLY, meta=_APP_ONLY, structured_output=False)
+    def app_get_tikz(tex_path: str, hash: str) -> CallToolResult:
+        return _dispatch_viewer_app("app_get_tikz", {"tex_path": tex_path, "hash": hash})
+
+    @mcp.tool(name="app_synctex_edit", annotations=_READ_ONLY, meta=_APP_ONLY, structured_output=False)
+    def app_synctex_edit(tex_path: str, page: int, x: float, y: float) -> CallToolResult:
+        return _dispatch_viewer_app("app_synctex_edit", {"tex_path": tex_path, "page": page, "x": x, "y": y})
+
+    @mcp.tool(name="app_check_update", annotations=_READ_ONLY, meta=_APP_ONLY, structured_output=False)
+    def app_check_update(force: bool = False) -> CallToolResult:
+        return _dispatch_viewer_app("app_check_update", {"force": force})
+
+    @mcp.tool(name="app_open_release", annotations=LOCAL_UPDATE, meta=_APP_ONLY, structured_output=False)
+    def app_open_release(url: str) -> CallToolResult:
+        return _dispatch_viewer_app("app_open_release", {"url": url})
+
+
+if os.environ.get("LATEX_READER_NO_MCP_APP") != "1":
+    _register_antigravity_mcp_app()
 
 
 if __name__ == "__main__":

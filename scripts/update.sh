@@ -20,6 +20,24 @@ done
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 AG_DIR="${HOME}/.gemini/config/plugins/latex-reader"
 
+get_local_version() {
+  for rel in "plugin.json" "desktop/plugin/.codex-plugin/plugin.json"; do
+    local f="${REPO_ROOT}/${rel}"
+    if [[ -f "${f}" ]]; then
+      local ver
+      ver="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "${f}" | head -n 1)"
+      if [[ -n "${ver}" ]]; then
+        printf '%s\n' "${ver}"
+        return 0
+      fi
+    fi
+  done
+  printf 'unknown\n'
+}
+
+BEFORE_VER="$(get_local_version)"
+echo "LaTeX Reader Updater (current: v${BEFORE_VER}, root: ${REPO_ROOT})"
+
 if [[ "${SKIP_PULL}" != "1" ]]; then
   if [[ -d "${REPO_ROOT}/.git" ]]; then
     echo "[1/3] Pulling latest source via Git (${BRANCH})..."
@@ -48,7 +66,7 @@ if [[ "${SKIP_PULL}" != "1" ]]; then
     curl -fsSL "${URL}" -o "${TMPDIR}/src.tar.gz"
     tar -xzf "${TMPDIR}/src.tar.gz" -C "${TMPDIR}"
     SRC_DIR="$(find "${TMPDIR}" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
-    for item in .agents LICENSE README.md codex desktop hooks hooks.json install.ps1 install.sh mcp_config.json plugin.json requirements.txt rules scripts server sidecars ui; do
+    for item in .agents LICENSE README.md assets codex desktop docs hooks hooks.json install.ps1 install.sh mcp_config.json plugin.json requirements.txt rules scripts server sidecars ui; do
       if [[ -e "${SRC_DIR}/${item}" ]]; then
         if [[ -d "${SRC_DIR}/${item}" ]]; then
           mkdir -p "${REPO_ROOT}/${item}"
@@ -63,11 +81,12 @@ else
   echo "[1/3] Skipping source pull (--skip-pull)."
 fi
 
-echo "[2/3] Syncing installed hosts..."
+AFTER_VER="$(get_local_version)"
+echo "[2/3] Source ready (version: v${AFTER_VER}). Syncing installed hosts..."
 if [[ "${TARGET}" == "antigravity" || "${TARGET}" == "all" || ( "${TARGET}" == "auto" && -f "${AG_DIR}/plugin.json" ) ]]; then
   bash "${REPO_ROOT}/install.sh" --mode antigravity
 else
   bash "${REPO_ROOT}/install.sh" --mode standalone
 fi
 
-echo "[3/3] Update finished. Restart Antigravity if installed."
+echo "[3/3] Update finished: v${BEFORE_VER} -> v${AFTER_VER}. Viewer sidecars hot-restart automatically in ~1-4s; refresh MCP servers or restart Antigravity if MCP tools changed."

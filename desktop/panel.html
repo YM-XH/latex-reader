@@ -73,7 +73,8 @@ function reviewPrompt(items, path, texPath) {
 function foldPanel(id,btn,limit){
  const mq=matchMedia('(max-width:'+limit+'px)');
  const apply=()=>{document.getElementById(id).classList.toggle('hidden',mq.matches);
-   document.getElementById(btn).classList.toggle('active',!mq.matches)};
+   document.getElementById(btn).classList.toggle('active',!mq.matches);
+   if(typeof syncResizerVisibility==='function')syncResizerVisibility()};
  apply();mq.addEventListener('change',apply);
 }
 foldPanel('tocPane','btnToc',760);

@@ -31,6 +31,7 @@ URL = f'http://{HOST}:{PORT}'
 LOCK = threading.RLock()
 viewer.DEFAULT_DATA_DIR = DATA
 viewer.annotate_paper_diff = partial(diff.annotate_paper_diff,manual_git=True)
+viewer.revert_block_to_baseline = partial(diff.revert_block_to_baseline,manual_git=True)
 diff._MODE_LABELS['turn'] = '最近一次保存'
 viewer._read_host_surface_bg = lambda: None
 _base_ui_rev = viewer._get_ui_rev
@@ -294,7 +295,17 @@ def desktop_html():
     html = re.sub(r'const promptText = .\[latex-reader\].*?;[ \t]*$', lambda m: 'const promptText = reviewPrompt('+next(prompts)+', commentsPath, state.paper.texPath);', html, flags=re.M)
     component = CARD.read_text('utf-8').split('<!-- component -->')[1].split('<!-- /component -->')[0]
     inject = component + (ROOT / 'desktop/panel.html').read_text('utf-8')
-    html = html.replace('state.paper = data.paper;', 'state.paper = data.paper; displayReview(data.review, state.paper.blocks, jumpToDomId, toast); displayOtherReviews(data.otherReviews, loadPaper);')
+    html = re.sub(
+        r'\bstate\.paper\s*=\s*([A-Za-z_$][\w$]*)\.paper;',
+        lambda m: (
+            f'state.paper = {m.group(1)}.paper; '
+            f'if (typeof displayReview === "function" && Object.prototype.hasOwnProperty.call({m.group(1)}, "review")) '
+            f'displayReview({m.group(1)}.review, (state.paper && state.paper.blocks) || [], jumpToDomId, toast); '
+            f'if (typeof displayOtherReviews === "function" && Object.prototype.hasOwnProperty.call({m.group(1)}, "otherReviews")) '
+            f'displayOtherReviews({m.group(1)}.otherReviews, loadPaper);'
+        ),
+        html,
+    )
     html = html.replace('if (d.activeTex &&', 'displayOtherReviews(d.otherReviews, loadPaper); if (d.activeTex &&')
     html = html.replace('setInterval(checkMtimeTick, 3000);', '''
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkMtimeTick()});
@@ -311,7 +322,7 @@ class Handler(viewer.SidecarHandler):
     def end_headers(self):
         self.send_header('Referrer-Policy','no-referrer')
         self.send_header('X-Content-Type-Options','nosniff')
-        self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         super().end_headers()
 
     def do_GET(self):
@@ -322,9 +333,12 @@ class Handler(viewer.SidecarHandler):
             return self._send_json(200, {'ok':True, 'app':'ym-latex-reader-desktop','version':VERSION,'instance':instance_id()})
         if req.path in ['/', '/ui.html', '/index.html']:
             return self._send_bytes(200, 'text/html; charset=utf-8', desktop_html())
-        if req.path == '/api/figure':
+        if req.path in {'/api/figure', '/api/tikz', '/api/pdf', '/api/events'}:
             args = parse_qs(req.query)
-            if args.get('tex',[''])[0] not in store.load_app_state(DATA).get('recent',[]):
+            tex_arg = args.get('tex',[''])[0]
+            if tex_arg and tex_arg not in store.load_app_state(DATA).get('recent',[]):
+                return self.send_error(403)
+            if req.path != '/api/events' and not tex_arg:
                 return self.send_error(403)
         super().do_GET()
 
@@ -355,9 +369,9 @@ class Handler(viewer.SidecarHandler):
                 elif str(main) not in store.load_app_state(DATA).get('recent',[]):
                     return self.send_error(403)
                 data = viewer._dispatch_tool(name,args)
-                if name in ('app_load_paper','app_mark_reviewed') and data.get('ok'):
+                if name in ('app_load_paper','app_mark_reviewed','app_revert_block') and data.get('ok'):
                     data['review'] = sidebar_review(main,name=='app_mark_reviewed')
-                if name in ('app_load_paper','app_mark_reviewed','app_check_mtime') and data.get('ok'):
+                if name in ('app_load_paper','app_mark_reviewed','app_revert_block','app_check_mtime') and data.get('ok'):
                     data['otherReviews'] = other_reviews(main)
             finally:
                 LOCK.release()
@@ -365,12 +379,45 @@ class Handler(viewer.SidecarHandler):
         except Exception as e:
             self._send_json(400,{'ok':False,'error':str(e)})
 
+def _desktop_tick(tex_path=''):
+    if not LOCK.acquire(timeout=1.5):
+        return {'ok': False, 'busy': True}
+    try:
+        args = {'tex_path': tex_path} if tex_path else {}
+        data = viewer._dispatch_tool('app_check_mtime', args)
+        if data.get('ok'):
+            target = data.get('texPath') or tex_path
+            if target:
+                try:
+                    main = viewer.resolve_main_tex(target)
+                    data['otherReviews'] = other_reviews(main)
+                except Exception:
+                    pass
+        return data
+    finally:
+        LOCK.release()
+
 class ReaderServer(viewer.ThreadingHTTPServer):
     allow_reuse_address = False
+    daemon_threads = True
+
+    def __init__(self, *args, **kwargs):
+        self._lr_stop = threading.Event()
+        self._lr_tick_fn = _desktop_tick
+        super().__init__(*args, **kwargs)
+
     def server_bind(self):
         if sys.platform == 'win32':
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         super().server_bind()
+
+    def shutdown(self):
+        self._lr_stop.set()
+        super().shutdown()
+
+    def server_close(self):
+        self._lr_stop.set()
+        super().server_close()
 
 def instance_id():
     return review.digest(str(DATA.resolve()))
@@ -441,19 +488,56 @@ def select_reader_paper(tex_path=''):
         store.save_app_state(DATA, str(main))
     return {'url':URL+'/ui.html','texPath':str(main)}
 
+def _spawn_detached_reader(port=None):
+    """Launch the background HTTP viewer detached so closing ChatGPT/MCP does not kill it."""
+    target_port = PORT if port is None else port
+    DATA.mkdir(parents=True, exist_ok=True)
+    cmd = [sys.executable, '-X', 'utf8', str(Path(__file__).resolve()), '--no-browser']
+    env = dict(os.environ, LATEX_READER_DESKTOP_PORT=str(target_port))
+    with (DATA / 'panel-errors.log').open('ab') as log:
+        if os.name == 'nt':
+            no_win = getattr(subprocess, 'CREATE_NO_WINDOW', 0x08000000)
+            new_grp = getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0x00000200)
+            breakaway = getattr(subprocess, 'CREATE_BREAKAWAY_FROM_JOB', 0x01000000)
+            base_flags = no_win | new_grp
+            for flags in (base_flags | breakaway, base_flags):
+                try:
+                    return subprocess.Popen(
+                        cmd, env=env, cwd=ROOT,
+                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log,
+                        close_fds=True, creationflags=flags,
+                    )
+                except OSError:
+                    if flags == base_flags:
+                        raise
+        return subprocess.Popen(
+            cmd, env=env, cwd=ROOT,
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log,
+            close_fds=True, start_new_session=True,
+        )
+
+def ensure_background_server():
+    """Best-effort async startup of the 18765 viewer when Codex boots MCP."""
+    if os.environ.get('LATEX_READER_DISABLE_AUTO_SERVER', '').strip().lower() in {'1', 'true', 'yes'}:
+        return
+    force = os.environ.get('LATEX_READER_FORCE_AUTO_SERVER', '').strip().lower() in {'1', 'true', 'yes'}
+    if not force and DATA.resolve() != store.DEFAULT_DATA_DIR.resolve():
+        return
+    def _boot():
+        try:
+            initial_state()
+            if not running():
+                _spawn_detached_reader(PORT)
+        except Exception:
+            pass
+    threading.Thread(target=_boot, name='lr-desktop-autostart', daemon=True).start()
+
 def open_panel(tex_path=''):
     """The UI must outlive the MCP stdio session that requested it."""
     initial_state()
     result = select_reader_paper(tex_path)
     if not running():
-        DATA.mkdir(parents=True,exist_ok=True)
-        with (DATA/'panel-errors.log').open('ab') as log:
-            proc = subprocess.Popen(
-                [sys.executable,'-X','utf8',str(Path(__file__).resolve()),'--no-browser'],
-                env=dict(os.environ,LATEX_READER_DESKTOP_PORT=str(PORT)),
-                cwd=ROOT,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=log,
-                close_fds=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),
-                start_new_session=os.name!='nt')
+        proc = _spawn_detached_reader(PORT)
         deadline = time.monotonic()+7
         while not running():
             if proc.poll() is not None or time.monotonic()>deadline:
@@ -464,6 +548,7 @@ def open_panel(tex_path=''):
 
 def configure_tools():
     sys.argv = [sys.argv[0], '--data-dir', str(DATA)]
+    os.environ['LATEX_READER_NO_MCP_APP'] = '1'
     import mcp_server as plugin
     from mcp.types import CallToolResult, TextContent
     plugin.resolve_main_tex = paper
@@ -553,6 +638,14 @@ def desktop_backend_sig():
     return '|'.join(parts)
 
 if __name__ == '__main__':
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, 'w', encoding='utf-8')
+    if sys.stderr is None:
+        try:
+            DATA.mkdir(parents=True, exist_ok=True)
+            sys.stderr = open(DATA / 'panel-errors.log', 'a', encoding='utf-8')
+        except OSError:
+            sys.stderr = open(os.devnull, 'w', encoding='utf-8')
     parser = argparse.ArgumentParser()
     parser.add_argument('tex', nargs='?')
     mode = parser.add_mutually_exclusive_group()
@@ -561,6 +654,7 @@ if __name__ == '__main__':
     parser.add_argument('--no-browser', action='store_true')
     args = parser.parse_args()
     if args.mcp:
+        ensure_background_server()
         configure_tools().mcp.run(transport='stdio')
     elif args.tool:
         run_project_tool(args.tool)
@@ -588,12 +682,8 @@ if __name__ == '__main__':
                             prev = cur
                         service.shutdown()
                         service.server_close()
-                        subprocess.Popen(
-                            [sys.executable,'-X','utf8',str(Path(__file__).resolve()),'--no-browser'],
-                            env=dict(os.environ,LATEX_READER_DESKTOP_PORT=str(PORT)),
-                            cwd=ROOT,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
-                            close_fds=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),
-                            start_new_session=os.name!='nt')
+                        _spawn_detached_reader(PORT)
                         break
             except KeyboardInterrupt:
                 service.shutdown()
+                service.server_close()

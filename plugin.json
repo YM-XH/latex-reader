@@ -1,6 +1,15 @@
 {
   "name": "latex-reader",
   "displayName": "LaTeX Reader",
-  "version": "1.4.7",
-  "description": "Antigravity native vector KaTeX LaTeX reader and line-anchored review comment panel (zero PDF lag/blur)."
+  "version": "1.5.0",
+  "description": "Zero-compile KaTeX & PDF dual-view LaTeX manuscript reader with live diff highlights, single-block revert, TikZ compilation, and line-anchored review comments.",
+  "logo": "assets/logo.svg",
+  "author": "YM-XH",
+  "homepage": "https://github.com/YM-XH/latex-reader",
+  "repository": "https://github.com/YM-XH/latex-reader",
+  "suggestedPrompts": [
+    "在 LaTeX Reader 打开当前论文并查看本轮修改高亮与对照",
+    "读取当前论文的所有待处理批注并按行号逐条修改",
+    "审阅当前论文的最新改动，确认无误后标记为已审阅"
+  ]
 }

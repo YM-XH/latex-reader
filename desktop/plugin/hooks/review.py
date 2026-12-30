@@ -7,13 +7,15 @@ import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import sqlite3
+import subprocess
 import sys
 import time
 import zlib
 
 MAX_BYTES = 4 * 1024 * 1024
-DOC = re.compile(r'(?m)^\s*\\documentclass\b')
+DOC = re.compile(r'(?m)^[\s\ufeff]*\\documentclass\b')
 INCLUDE = re.compile(r'\\(?:input|include)\s*\{([^{}]+)\}')
 HEADERS = re.compile(r'^\*\*\* (?:Update File|Add File|Delete File|Move to):\s*(.+)$', re.M)
 TEX = re.compile(r'''(?i)["']([^"'\r\n]+?\.tex)["']|(?<![\w.])([^\s"'|<>();,=]+?\.tex)\b''')
@@ -141,6 +143,15 @@ def sync_shared_baseline(data, main, key, changes, stamp):
                     txt = read(src) if src else None
                     if txt is not None:
                         _atomic_write_text(dst, txt)
+            latest_figs = latest_dir / 'figures.json'
+            if latest_figs.is_file():
+                try:
+                    raw_figs = latest_figs.read_text(encoding='utf-8')
+                    _atomic_write_text(turn_dir / 'figures.json', raw_figs)
+                    if not (review_dir / 'figures.json').is_file():
+                        _atomic_write_text(review_dir / 'figures.json', raw_figs)
+                except OSError:
+                    pass
             meta['turnStartedAt'] = now_iso
         else:
             for rel, (old_txt, _) in changes.items():
@@ -217,7 +228,7 @@ def candidates(event):
 def read(path):
     try:
         if path.stat().st_size<=MAX_BYTES and path.is_file():
-            return path.read_text('utf-8-sig')
+            return path.read_text('utf-8')
     except FileNotFoundError:
         return ''
     except (OSError,UnicodeError):
@@ -260,8 +271,82 @@ def connect(data):
     """)
     return db
 
+def _ensure_reader_service(data):
+    """Best-effort wake of the local Codex Desktop HTTP viewer on SessionStart."""
+    if os.environ.get('LATEX_READER_DISABLE_AUTO_SERVER', '').strip().lower() in {'1', 'true', 'yes'}:
+        return
+    default_data = Path.home() / '.local' / 'share' / 'latex-reader'
+    force = os.environ.get('LATEX_READER_FORCE_AUTO_SERVER', '').strip().lower() in {'1', 'true', 'yes'}
+    if not force and Path(data).resolve() != default_data.resolve():
+        return
+    try:
+        port = int(os.environ.get('LATEX_READER_DESKTOP_PORT', '18765'))
+    except ValueError:
+        port = 18765
+    if port <= 0:
+        return
+    try:
+        with socket.create_connection(('127.0.0.1', port), timeout=0.15):
+            return
+    except OSError:
+        pass
+    reader_py = None
+    plugin_root = Path(__file__).resolve().parents[1]
+    mcp_cfg = plugin_root / '.mcp.json'
+    if mcp_cfg.is_file():
+        try:
+            cfg = json.loads(mcp_cfg.read_text('utf-8'))
+            args = ((cfg.get('mcpServers') or {}).get('latex_reader') or {}).get('args') or []
+            for a in args:
+                if isinstance(a, str) and a.lower().endswith('reader.py'):
+                    cand = Path(a)
+                    if cand.is_file():
+                        reader_py = cand
+                        break
+        except Exception:
+            pass
+    if reader_py is None:
+        cand = plugin_root.parent / 'reader.py'
+        if cand.is_file():
+            reader_py = cand
+    if reader_py is None:
+        return
+    cmd = [sys.executable, '-X', 'utf8', str(reader_py), '--no-browser']
+    env = dict(os.environ, LATEX_READER_DESKTOP_PORT=str(port))
+    try:
+        Path(data).mkdir(parents=True, exist_ok=True)
+        with (Path(data) / 'panel-errors.log').open('ab') as log:
+            if os.name == 'nt':
+                no_win = getattr(subprocess, 'CREATE_NO_WINDOW', 0x08000000)
+                new_grp = getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0x00000200)
+                breakaway = getattr(subprocess, 'CREATE_BREAKAWAY_FROM_JOB', 0x01000000)
+                base_flags = no_win | new_grp
+                for flags in (base_flags | breakaway, base_flags):
+                    try:
+                        subprocess.Popen(
+                            cmd, env=env, cwd=reader_py.parent.parent,
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log,
+                            close_fds=True, creationflags=flags,
+                        )
+                        return
+                    except OSError:
+                        if flags == base_flags:
+                            return
+            else:
+                subprocess.Popen(
+                    cmd, env=env, cwd=reader_py.parent.parent,
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log,
+                    close_fds=True, start_new_session=True,
+                )
+    except Exception:
+        pass
+
+
 def process(event,data):
     phase = event.get('hook_event_name')
+    if phase == 'SessionStart':
+        _ensure_reader_service(data)
+        return
     if phase not in ('PreToolUse','PostToolUse') or not event.get('tool_use_id'):
         return
     paths = candidates(event)

@@ -10,8 +10,8 @@
    - **最省心（离线免装依赖）**：在 [发布版本](https://github.com/YM-XH/latex-reader/releases) 下载 `latex-reader-*-win-x64-portable.zip`（内置官方签名的便携 Python 3.12 与全部依赖）。
    - **源码方式**：下载 Source code (zip) 或执行 `git clone https://github.com/YM-XH/latex-reader.git`。若电脑未安装 Python 3.10+，安装脚本会自动下载单文件便携 `uv` 与独立版 Python 3.12 到 `~/.local/share/latex-reader/`（不修改系统 PATH，无需管理员权限）。
 2. 启动支持本地插件的 ChatGPT 或 Codex 桌面端（或使用已加入 PATH 的 Codex CLI）。
-3. 在解压目录双击 **Register-ChatGPT.cmd**。看到 `installed and verified` 后，完全退出并重启客户端。
-4. 在设置的 Hooks 页面核对 LaTeX Reader 的 PreToolUse 和 PostToolUse。需要自动记录编辑时启用这两个钩子。插件也支持通过显式快照审阅修改。
+3. 在解压目录双击 **Register-ChatGPT.cmd**。看到 `installed and verified` 后，完全退出并重启客户端。注册脚本会自动在客户端外部常驻启动 `127.0.0.1:18765` 本地服务并添加原生开机自启快捷方式（可用 `register.ps1 -NoAutoStart` 跳过），关开 ChatGPT 后旧标签页不会拒连。
+4. 在设置的 Hooks 页面核对 LaTeX Reader 的 `SessionStart`、`PreToolUse` 和 `PostToolUse` 钩子。需要自动唤醒与记录编辑时启用这些钩子。插件也支持通过显式快照审阅修改。
 
 也可以在仓库根目录的 PowerShell 或 CMD 中运行以下命令。
 
@@ -57,12 +57,11 @@ $python = "$HOME\.local\share\latex-reader\.venv\Scripts\python.exe"
 
 ## 核心特性
 
-- **零 PDF 编译延迟**：直接解析 `.tex` 源码，内置离线打包的 KaTeX 0.16.22 矢量数学渲染（支持常用自定义 `\newcommand` 宏展开、方程编号、定理/证明环境、表格、算法伪代码、`.bib` 引用弹窗与跳转）。
-- **插图即时预览**：支持 PNG / JPG / WebP，以及通过 PyMuPDF 将 `.pdf` 矢量插图按需高清栅格化并缓存。
-- **行号级审阅批注闭环**：在阅读界面选中任意文本或公式块添加批注，自动携带精确 `(file, lineStart, lineEnd, quote)` 落盘到论文目录的 `.latex-reader-comments.json`；一键复制指令发给 Antigravity / Codex，AI 修改 `.tex` 后自动回写回复并标记 `resolved`。
-- **增量修改 Diff 标色**：支持「自上次审阅 (`review`)」「最近一次 AI 修改 (`turn`)」「相对 Git HEAD (`git`)」三种对比基线，行内高亮变动词句、支持「对比原文」折叠面板与逐处跳转。
-- **目录与正文精准双向同步**：章节目录自动随正文滚动高亮，点击章节顶部对齐并自动消除 `content-visibility: auto` 带来的长距离重排漂移；支持 `Alt+←` 返回跳转前位置。
-- **热刷新无感联动**：自动监听主 `.tex`、所有 `\input` 子文件及 `.latex-reader-comments.json` 变更，AI 改完即刷。
+- **类 PDF 论文纸张排版（零编译延迟）**：先全量展开 `\input`/`\include` 并原生求值 `\newif` 条件分支，基于模式感知解析器与离线 KaTeX 0.16.22 矢量数学渲染（支持 Computer Modern 衬线排版、单/双栏预览、自定义宏与 `\let`/可选参数宏展开、`tcolorbox` 提示框、`booktabs`/`\multirow` 表格、双风格算法伪代码、代码块、内联 `thebibliography`、脚注与 `.bib` 引用跳转）。
+- **TikZ 局部真编译与离线 PDF/SyncTeX 双视图**：遇到 `tikzpicture`/`pgfpicture` 自动沙箱调用本地 TeX 引擎编译并按 SHA-1 缓存；若目录存在已编译 `.pdf`，支持一键切换离线虚拟化 **PDF.js** 校对视图并点击页面经 `synctex` 反跳 `.tex` 源码行。
+- **插图即时预览与仅改图热刷新**：支持 PNG / JPG / WebP（大图自动降采样）及 PyMuPDF 栅格化 `.pdf` 矢量插图、多列子图网格；仅替换图片文件（未改动 `.tex`）也能自动识别变更并热刷。
+- **行号级审阅批注与单块安全撤销**：划词或分块添加批注并落盘到 `.latex-reader-comments.json`，双端实时互通；支持「自上次审阅」「最近一次修改」「相对 Git HEAD」三基线 Diff 高亮、行内对照以及**按块精准撤销**（保护 UTF-8 / BOM / LF-CRLF）。
+- **可调布局与单 Leader 实时同步**：目录栏、批注栏分隔条及正文纸张宽度均可自由拖拽/按钮调节并记忆；目录精准仅变色具体修改小节并支持 KaTeX 公式渲染；跨标签页单 Leader SSE 同步避免多面板连接池耗尽。
 
 ---
 
@@ -151,18 +150,21 @@ latex-reader/
 │   └── start_reader.py          # 独立/无边框应用窗启动器
 ├── hooks/
 │   └── track_tex.py             # 追踪 .tex 修改与 Diff 轮次快照
+├── assets/                      # 插件图标资源（logo.svg）
 ├── server/
-│   ├── latex_parser.py          # .tex / \input / .bib 结构化解析器
-│   ├── diff_tracker.py          # 审阅/轮次/Git 基线快照与行内 Diff 标色
-│   ├── comment_store.py         # .latex-reader-comments.json 与状态存储
-│   ├── mcp_server.py            # FastMCP 工具服务（read/reply/set_active）
-│   └── build_ui.py              # 从 app_template.html 重新打包离线 app.html
+│   ├── latex_parser.py          # .tex / \input / \newif / .bib 结构化解析器
+│   ├── tikz_renderer.py         # 本地 TeX 沙箱 TikZ 编译与 SHA-1 PNG 缓存
+│   ├── diff_tracker.py          # 审阅/轮次/Git 基线、仅改图追踪与安全单块撤销
+│   ├── comment_store.py         # .latex-reader-comments.json 与状态自动清理
+│   ├── mcp_server.py            # FastMCP 工具服务与 Antigravity MCP App 资源
+│   └── build_ui.py              # 重新打包离线 app.html 与 pdfjs 资产
 ├── sidecars/viewer/
 │   ├── sidecar.json             # Antigravity Sidecar 清单模板
-│   └── sidecar_server.py        # 本地 HTTP 渲染与工具服务
+│   └── sidecar_server.py        # 本地 HTTP 渲染、SSE 与工具服务
 ├── ui/
 │   ├── app_template.html        # 前端源码
-│   └── app.html                 # 预打包离线单文件（内联 KaTeX 0.16.22）
+│   ├── app.html                 # 预打包离线单文件（KaTeX 0.16.22 + ext-apps）
+│   └── pdfjs/                   # 离线 PDF.js 4.10.38（核心与 Worker）
 ├── install.ps1                  # Windows 一键安装脚本
 ├── install.sh                   # macOS / Linux 一键安装脚本
 └── requirements.txt             # Python 依赖

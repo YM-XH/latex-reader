@@ -4,20 +4,25 @@ param(
     [string]$Tag = "",
     [string]$Branch = "main",
     [string]$RepoSlug = "YM-XH/latex-reader",
-    [switch]$SkipPull
+    [switch]$SkipPull,
+    [switch]$NoPause
 )
 
 $ErrorActionPreference = "Stop"
+[void]$NoPause
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $AgPluginDir = Join-Path $env:USERPROFILE ".gemini\config\plugins\latex-reader"
 $CodexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE ".codex" }
 
 function Get-LocalVersion {
-    $metaPath = Join-Path $RepoRoot "desktop\plugin\.codex-plugin\plugin.json"
-    if (Test-Path -LiteralPath $metaPath) {
-        try {
-            return (Get-Content -LiteralPath $metaPath -Encoding UTF8 -Raw | ConvertFrom-Json).version
-        } catch {}
+    foreach ($rel in @("plugin.json", "desktop\plugin\.codex-plugin\plugin.json")) {
+        $metaPath = Join-Path $RepoRoot $rel
+        if (Test-Path -LiteralPath $metaPath) {
+            try {
+                $ver = (Get-Content -LiteralPath $metaPath -Encoding UTF8 -Raw | ConvertFrom-Json).version
+                if ($ver) { return [string]$ver }
+            } catch {}
+        }
     }
     return "unknown"
 }
@@ -138,8 +143,10 @@ function Update-SourceViaArchive {
             "README.md",
             "Register-ChatGPT.cmd",
             "Update-Reader.cmd",
+            "assets",
             "codex",
             "desktop",
+            "docs",
             "hooks",
             "hooks.json",
             "install.ps1",
@@ -259,7 +266,7 @@ Write-Host ""
 Write-Host "[3/3] Update finished: v$beforeVer -> v$afterVer"
 if ($updatedHosts.Count -gt 0) {
     Write-Host "      Synced hosts: $($updatedHosts -join ', ')"
-    Write-Host "      Please restart $($updatedHosts -join ' / ') to load the updated backend."
+    Write-Host "      Viewer sidecars hot-restart automatically in ~1-4s; refresh MCP servers or restart $($updatedHosts -join ' / ') if MCP tools changed."
 } else {
     Write-Host "      Standalone runtime updated."
 }
