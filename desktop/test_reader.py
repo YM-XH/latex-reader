@@ -294,7 +294,25 @@ def test_autostart_and_session_hook(tmp):
         assert h2 and h2.get('version') == r.VERSION, h2
     finally:
         stop_port_owner(p2)
-    print('MCP --mcp auto-start, outliving stdio exit, and SessionStart hook wake: OK')
+
+    # 3. Windows 8.3 short-path regression (GitHub Actions RUNNER~1 Temp path)
+    if os.name == 'nt':
+        import ctypes
+        long_dir = tmp / 'long_runner_name_dir' / 'paper'
+        long_dir.mkdir(parents=True)
+        long_main = long_dir / 'main.tex'
+        long_main.write_text('\\documentclass{article}\n\\begin{document}\nShort path before.\n\\end{document}\n', 'utf-8')
+        buf = ctypes.create_unicode_buffer(512)
+        if ctypes.windll.kernel32.GetShortPathNameW(str(long_main), buf, 512):
+            short_main = Path(buf.value)
+            with patch.object(r, 'DATA', data):
+                tok = r.begin_edit(short_main)
+                long_main.write_text(long_main.read_text('utf-8').replace('before', 'after'), 'utf-8')
+                rec = r.finish_edit(short_main, tok)
+                assert rec and rec['id'] == tok and rec['changes'], f'8.3 short path review failed: {rec}'
+                prev = r.sidebar_review(short_main)
+                assert prev and prev['id'] == tok, prev
+    print('MCP --mcp auto-start, outliving stdio exit, SessionStart hook wake, and 8.3 short-path: OK')
 
 if __name__=='__main__':
     with tempfile.TemporaryDirectory() as folder:

@@ -66,9 +66,11 @@ def revision(data, main):
     return diff.get_diff_revision(data, main) + ':' + str(path.stat().st_mtime_ns if path.exists() else 0) + ':' + str(stamp)
 
 def receipt(main):
+    main = Path(main).resolve()
     return diff._baseline_root(DATA,main.parent) / ('ack-' + review.digest(str(main)) + '.json')
 
 def reviewed(main,key,stamp):
+    main = Path(main).resolve()
     try:
         if json.loads(receipt(main).read_text('utf8')) == [key,stamp]:
             return True
@@ -79,23 +81,25 @@ def reviewed(main,key,stamp):
     return diff._meta_review_ts(meta) >= float(stamp or 0.0)
 
 def other_reviews(main):
+    main = Path(main).resolve()
     items = []
     for raw,key,stamp in review.latest_reviews(DATA):
-        path = Path(raw)
+        path = Path(raw).resolve()
         if path != main and path.is_file() and not reviewed(path,key,stamp):
-            items.append(dict(texPath=raw,name=path.parent.name+'/'+path.name))
+            items.append(dict(texPath=str(path),name=path.parent.name+'/'+path.name))
     return items
 
 def review_preview(record):
     if not record:
         return None
-    main = Path(record['main'])
+    main = Path(record['main']).resolve()
     hunks, clipped = review.hunks(record)
     stale = any(review.read(main.parent / rel)!=new for rel,(_,new) in record['changes'].items())
     return dict(name=main.name,id=record['id'],stamp=record['stamp'],hunks=hunks,clipped=clipped,stale=stale)
 
 def begin_edit(main):
     """Keep one baseline for the complete edit even when the host skips tool hooks."""
+    main = Path(main).resolve()
     token = os.urandom(16).hex()
     key = 'edit:' + review.digest(str(main),token)
     db = review.connect(DATA)
@@ -116,6 +120,7 @@ def begin_edit(main):
     return token
 
 def finish_edit(main,token):
+    main = Path(main).resolve()
     key = 'edit:' + review.digest(str(main),token)
     db = review.connect(DATA)
     try:
@@ -151,6 +156,7 @@ def finish_edit(main,token):
     return record
 
 def saved_review(main,folder):
+    main = Path(main).resolve()
     root = diff._baseline_root(DATA,main.parent)
     if not (root / folder).is_dir():
         return None
@@ -174,6 +180,7 @@ def saved_review(main,folder):
     return dict(review_preview(dict(id=key,stamp=stamp,main=str(main),changes=changes)),saveOnly=True)
 
 def sidebar_review(main, acknowledged=False):
+    main = Path(main).resolve()
     root = diff._baseline_root(DATA,main.parent)
     record = review.get_review(DATA,main=main)
     if acknowledged:
@@ -254,6 +261,7 @@ def initial_state():
                 store.save_app_state(DATA, p)
 
 def capture_changes(main):
+    main = Path(main).resolve()
     root = diff._baseline_root(DATA, main.parent)
     latest = root / 'latest'
     if not latest.is_dir():
@@ -539,7 +547,7 @@ def open_panel(tex_path=''):
     if not running():
         proc = _spawn_detached_reader(PORT)
         deadline = time.monotonic()+7
-        while not running():
+        while probe(PORT) is not True:
             if proc.poll() is not None or time.monotonic()>deadline:
                 raise RuntimeError('阅读器启动失败，请检查 panel-errors.log')
             time.sleep(.08)

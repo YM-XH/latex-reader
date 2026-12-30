@@ -236,6 +236,8 @@ def read(path):
     return None
 
 def main_file(src,cwd):
+    src = Path(src).resolve()
+    cwd = Path(cwd).resolve()
     if DOC.search(read(src) or ''):
         return src
     def includes(file, root, seen):
@@ -412,7 +414,7 @@ def latest_reviews(data,main=None):
     try:
         if main is not None:
             return db.execute('SELECT main,id,stamp FROM changes WHERE main=? ORDER BY stamp DESC LIMIT 1',
-                              (str(main),)).fetchall()
+                              (str(Path(main).resolve()),)).fetchall()
         return db.execute('''SELECT main,id,MAX(stamp) AS newest FROM changes
                              GROUP BY main ORDER BY newest DESC''').fetchall()
     finally:
@@ -421,15 +423,16 @@ def latest_reviews(data,main=None):
 def get_review(data,key=None,main=None):
     if not (data/'reviews.sqlite').is_file():
         return
+    resolved_main = str(Path(main).resolve()) if main is not None else None
     db = sqlite3.connect(data/'reviews.sqlite',timeout=2)
     try:
-        if not key and main:
-            row = db.execute('SELECT id FROM changes WHERE main=? ORDER BY stamp DESC LIMIT 1',(str(main),)).fetchone()
+        if not key and resolved_main:
+            row = db.execute('SELECT id FROM changes WHERE main=? ORDER BY stamp DESC LIMIT 1',(resolved_main,)).fetchone()
             key = row[0] if row else None
         rows = db.execute('SELECT main,path,old,new,stamp FROM changes WHERE id=? ORDER BY path',(key,)).fetchall()
     finally:
         db.close()
-    if not rows or (main and str(main)!=rows[0][0]):
+    if not rows or (resolved_main and resolved_main!=rows[0][0]):
         return
     root = Path(rows[0][0]).parent
     changes = {Path(p).relative_to(root).as_posix():(zlib.decompress(a).decode(),zlib.decompress(b).decode()) for _,p,a,b,_ in rows}
