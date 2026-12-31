@@ -460,16 +460,20 @@ def _dir_has_files(path: Path) -> bool:
 
 
 def _git_repo_root(paper_dir: Path) -> Path | None:
-    key = str(paper_dir.resolve()).lower()
+    resolved_dir = paper_dir.resolve()
+    key = str(resolved_dir).lower()
     with _GIT_ROOT_CACHE_LOCK:
         if key in _GIT_ROOT_CACHE:
             cached = _GIT_ROOT_CACHE[key]
             return Path(cached) if cached else None
     git_bin = _git_exe()
     root_val: str | None = None
-    if git_bin:
+    has_git_marker = bool(os.environ.get("GIT_DIR")) or any(
+        (p / ".git").exists() for p in (resolved_dir, *resolved_dir.parents)
+    )
+    if git_bin and has_git_marker:
         try:
-            top = _git_output([git_bin, "-C", str(paper_dir.resolve()), "rev-parse", "--show-toplevel"], 3)
+            top = _git_output([git_bin, "-C", str(resolved_dir), "rev-parse", "--show-toplevel"], 3)
             if top and top.strip():
                 root_val = str(Path(top.strip()).resolve())
         except Exception:
@@ -1044,6 +1048,34 @@ def mark_reviewed(data_dir: Path, main_tex: Path) -> dict[str, Any]:
     return meta
 
 
+def get_content_diff_revision(data_dir: Path, main_tex: Path) -> str:
+    """Return a cheap content/diff revision string excluding comment file mtimes.
+
+    Used by render_cache so adding/editing/resolving comments never invalidates
+    parsed paper or pre-rendered HTML caches.
+    """
+    resolved_main = main_tex.resolve()
+    paper_dir = resolved_main.parent.resolve()
+    max_mtime = 0.0
+    for rel in collect_paper_tex_files(resolved_main):
+        p = (paper_dir / rel).resolve()
+        if p.is_file():
+            try:
+                mt = p.stat().st_mtime
+                if mt > max_mtime:
+                    max_mtime = mt
+            except OSError:
+                pass
+    root = _baseline_root(data_dir, paper_dir)
+    meta = _load_meta(root, paper_dir, resolved_main)
+    fig_rev = get_figure_revision(resolved_main)
+    base_rev = (
+        f"{max_mtime:.6f}:{int(meta.get('aiRevision') or 0)}:"
+        f"{meta.get('preferredMode') or 'auto'}:{meta.get('reviewMarkedTs') or 0}"
+    )
+    return f"{base_rev}:{fig_rev}" if fig_rev else base_rev
+
+
 def get_diff_revision(data_dir: Path, main_tex: Path) -> str:
     """Return a cheap composite revision string for hot-reload polling."""
     resolved_main = main_tex.resolve()
@@ -1142,6 +1174,148 @@ def _load_baseline_texts(
     return out
 
 
+_SLICE_ANY_DEPTH_UNSAFE_RE = re.compile(r"\\(?:fi|input|include|newif)(?![A-Za-z])")
+_SLICE_TOPLEVEL_DECL_RE = re.compile(
+    r"^\s*\\(?:newcommand|renewcommand|providecommand|def|edef|gdef|xdef|let|"
+    r"DeclareMathOperator|DeclarePairedDelimiter|newtheorem|declaretheorem|"
+    r"newenvironment|renewenvironment|newtcolorbox|renewtcolorbox|DeclareTColorBox|"
+    r"definecolor|colorlet|setlist|renewlist|newlist)(?![A-Za-z])"
+)
+_SLICE_ENV_TOKEN_RE = re.compile(r"\\(begin|end)\{([A-Za-z0-9_*-]+)\}")
+_SLICE_OPAQUE_ENVS = frozenset(
+    {
+        "verbatim",
+        "verbatim*",
+        "lstlisting",
+        "minted",
+        "Verbatim",
+        "Verbatim*",
+        "BVerbatim",
+        "LVerbatim",
+        "SaveVerbatim",
+        "alltt",
+        "tcblisting",
+        "pycode",
+        "console",
+        "filecontents",
+        "filecontents*",
+        "comment",
+    }
+)
+
+
+def _slice_baseline_text_for_ranges(
+    raw_text: str,
+    ranges: list[tuple[int, int]],
+    *,
+    is_main: bool,
+) -> str | None:
+    """Keep preamble + balanced top-level windows around touched 1-based line ranges, blanking untouched body lines."""
+    if not raw_text:
+        return None
+    lines = raw_text.splitlines()
+    n_lines = len(lines)
+    if n_lines <= 2500:
+        return None
+
+    if is_main:
+        body_start = -1
+        body_end = -1
+        for idx, ln in enumerate(lines):
+            if "\\begin{document}" in ln and "\\begin{document}" in strip_tex_comment(ln):
+                body_start = idx + 1
+                break
+        if body_start < 0:
+            return None
+        for idx in range(n_lines - 1, body_start - 1, -1):
+            ln = lines[idx]
+            if "\\end{document}" in ln and "\\end{document}" in strip_tex_comment(ln):
+                body_end = idx
+                break
+        if body_end <= body_start:
+            return None
+    else:
+        body_start = 0
+        body_end = n_lines
+
+    body_len = body_end - body_start
+    if body_len < 2000:
+        return None
+
+    if not ranges:
+        # Untouched large file: keep preamble/document shell only
+        out_lines = list(lines[:body_start]) + [""] * body_len + list(lines[body_end:])
+        return "\n".join(out_lines) + ("\n" if raw_text.endswith("\n") else "")
+
+    depth = 0
+    opaque_env: str | None = None
+    depth_before = [0] * (body_len + 1)
+
+    for idx in range(body_start, body_end):
+        depth_before[idx - body_start] = depth if opaque_env is None else max(depth, 1)
+        raw_ln = lines[idx]
+        if opaque_env is not None:
+            if f"\\end{{{opaque_env}}}" in raw_ln:
+                opaque_env = None
+                depth = max(0, depth - 1)
+            continue
+        if "\\" not in raw_ln:
+            continue
+        code = strip_tex_comment(raw_ln)
+        if "\\" not in code:
+            continue
+        if _SLICE_ANY_DEPTH_UNSAFE_RE.search(code):
+            return None
+        if depth == 0 and _SLICE_TOPLEVEL_DECL_RE.match(code):
+            return None
+        if "\\begin{" in code or "\\end{" in code:
+            for m in _SLICE_ENV_TOKEN_RE.finditer(code):
+                tok_kind, tok_env = m.group(1), m.group(2)
+                if tok_kind == "begin":
+                    if tok_env in _SLICE_OPAQUE_ENVS:
+                        if f"\\end{{{tok_env}}}" in code[m.end() :]:
+                            continue
+                        depth += 1
+                        opaque_env = tok_env
+                        break
+                    depth += 1
+                else:
+                    depth -= 1
+                    if depth < 0:
+                        return None
+
+    depth_before[body_len] = depth
+    if depth != 0 or opaque_env is not None:
+        return None
+
+    intervals: list[tuple[int, int]] = []
+    for r_start, r_end in ranges:
+        lo = max(body_start, int(r_start) - 6)
+        while lo > body_start and (depth_before[lo - body_start] > 0 or lines[lo - 1].strip() != ""):
+            lo -= 1
+        hi = min(body_end, int(r_end) + 5)
+        while hi < body_end and (depth_before[hi - body_start] > 0 or lines[hi].strip() != ""):
+            hi += 1
+        intervals.append((lo, hi))
+
+    intervals.sort()
+    merged: list[tuple[int, int]] = []
+    for lo, hi in intervals:
+        if merged and lo <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], hi))
+        else:
+            merged.append((lo, hi))
+
+    kept_body = sum(hi - lo for lo, hi in merged)
+    if kept_body > int(body_len * 0.35):
+        return None
+
+    out_lines = list(lines[:body_start]) + [""] * body_len + list(lines[body_end:])
+    for lo, hi in merged:
+        out_lines[lo:hi] = lines[lo:hi]
+    return "\n".join(out_lines) + ("\n" if raw_text.endswith("\n") else "")
+
+
 def _get_baseline_blocks(
     resolved_main: Path,
     active_mode: str,
@@ -1185,20 +1359,52 @@ def _map_range_hunk(
             touched = True
             if tag != "insert":
                 all_insert = False
+            if i2 > i1:
+                old_starts.append(i1 + 1)
+                old_ends.append(i2)
+            else:
+                old_starts.append(i1 + 1)
+                old_ends.append(i1 + 1)
         elif tag == "equal":
             all_insert = False
-        if i2 > i1:
-            old_starts.append(i1 + 1)
-            old_ends.append(i2)
+            ov_j1 = max(j1, b0)
+            ov_j2 = min(j2, b1)
+            ov_i1 = i1 + (ov_j1 - j1)
+            ov_i2 = i1 + (ov_j2 - j1)
+            if ov_i2 > ov_i1:
+                old_starts.append(ov_i1 + 1)
+                old_ends.append(ov_i2)
+            else:
+                old_starts.append(ov_i1 + 1)
+                old_ends.append(ov_i1 + 1)
         else:
-            old_starts.append(i1 + 1)
-            old_ends.append(i1 + 1)
+            if i2 > i1:
+                old_starts.append(i1 + 1)
+                old_ends.append(i2)
+            else:
+                old_starts.append(i1 + 1)
+                old_ends.append(i1 + 1)
 
     if not touched:
         return False, False, 1, 1
     o_start = min(old_starts) if old_starts else 1
     o_end = max(old_ends) if old_ends else o_start
     return True, all_insert, o_start, o_end
+
+
+def _collect_block_labels(blk: dict[str, Any] | None) -> set[str]:
+    if not isinstance(blk, dict):
+        return set()
+    out = set(blk.get("labels") or [])
+    for ch in blk.get("children") or []:
+        if isinstance(ch, dict):
+            out.update(_collect_block_labels(ch))
+    for rit in blk.get("richItems") or []:
+        if isinstance(rit, dict):
+            for ch in rit.get("children") or []:
+                if isinstance(ch, dict):
+                    out.update(_collect_block_labels(ch))
+    return out
 
 
 def _pick_matching_old_block(
@@ -1221,8 +1427,12 @@ def _pick_matching_old_block(
             or ""
         )
     )[:400]
-    cur_labels = set(cur.get("labels") or [])
+    cur_labels = _collect_block_labels(cur)
     cur_line = int(cur.get("lineStart") or 1)
+    cur_kind = cur.get("kind")
+    cur_env = cur.get("env")
+    cur_ordered = cur.get("ordered")
+    cur_list_type = cur.get("listType")
     best = candidates[0]
     best_score = -1.0
     for cand in candidates:
@@ -1238,10 +1448,16 @@ def _pick_matching_old_block(
                 or ""
             )
         )[:400]
-        lbl_bonus = 0.5 if (cur_labels and (cur_labels & set(cand.get("labels") or []))) else 0.0
+        lbl_bonus = 0.5 if (cur_labels and (cur_labels & _collect_block_labels(cand))) else 0.0
         txt_score = difflib.SequenceMatcher(None, cur_sig, cand_sig).ratio() if (cur_sig or cand_sig) else 0.0
         dist_bonus = 0.05 / (1.0 + abs(cur_line - int(cand.get("lineStart") or 1)))
-        score = txt_score + lbl_bonus + dist_bonus
+        struct_bonus = 0.0
+        if cur_kind == "list":
+            if bool(cur_ordered) == bool(cand.get("ordered")) and cur_list_type == cand.get("listType"):
+                struct_bonus = 0.03
+        elif cur_env and cur_env == cand.get("env"):
+            struct_bonus = 0.03
+        score = txt_score + lbl_bonus + dist_bonus + struct_bonus
         if score > best_score:
             best_score = score
             best = cand
@@ -1272,12 +1488,39 @@ def _block_plain_text(blk: dict[str, Any] | None) -> str:
             parts.append(code_body)
         return "\n".join(parts)
     if kind == "list":
+        rich_items = blk.get("richItems")
+        if isinstance(rich_items, list) and rich_items:
+            parts = []
+            for rit in rich_items:
+                if not isinstance(rit, dict):
+                    parts.append(f"• {_strip_diff_markers(str(rit))}")
+                    continue
+                marker = _strip_diff_markers(str(rit.get("marker") or "")).strip()
+                has_custom = bool(rit.get("hasCustomMarker")) or (
+                    "hasCustomMarker" not in rit and bool(marker)
+                )
+                prefix = marker if has_custom else "•"
+                txt = _strip_diff_markers(str(rit.get("text") or ""))
+                if txt or has_custom:
+                    parts.append(f"{prefix} {txt}".strip())
+                for ch in rit.get("children") or []:
+                    if not isinstance(ch, dict):
+                        continue
+                    if ch.get("kind") == "math":
+                        parts.append(f"$$ {ch.get('tex') or ''} $$")
+                    else:
+                        ch_txt = _block_plain_text(ch)
+                        if ch_txt:
+                            parts.append(ch_txt)
+            return "\n".join(p for p in parts if p)
         return "\n".join(f"• {_strip_diff_markers(str(it))}" for it in (blk.get("items") or []))
-    if kind in {"theorem", "abstract", "callout"}:
+    if kind in {"theorem", "abstract", "callout", "quote"}:
         parts = []
         if kind == "callout" and blk.get("title"):
             parts.append(_strip_diff_markers(str(blk.get("title") or "")))
         for ch in blk.get("children") or []:
+            if not isinstance(ch, dict):
+                continue
             ck = ch.get("kind")
             if ck == "math":
                 parts.append(f"$$ {ch.get('tex') or ''} $$")
@@ -1285,6 +1528,8 @@ def _block_plain_text(blk: dict[str, Any] | None) -> str:
                 ch_txt = _block_plain_text(ch)
                 if ch_txt:
                     parts.append(ch_txt)
+        if not parts and blk.get("text"):
+            parts.append(_strip_diff_markers(str(blk.get("text") or "")))
         return "\n".join(p for p in parts if p)
     if kind == "tikz":
         return str(blk.get("rawTex") or "")
@@ -1347,6 +1592,29 @@ def _norm_raw_tex(raw: str) -> str:
     return re.sub(r"\s+", " ", cleaned).strip()
 
 
+def _annotate_children(
+    new_children: list[dict[str, Any]],
+    old_children: list[dict[str, Any]],
+    parent_is_new: bool,
+) -> bool:
+    any_changed = parent_is_new or len(old_children) != len(new_children)
+    for idx, ch in enumerate(new_children):
+        if not isinstance(ch, dict):
+            continue
+        old_ch = (
+            old_children[idx]
+            if idx < len(old_children)
+            and isinstance(old_children[idx], dict)
+            and old_children[idx].get("kind") == ch.get("kind")
+            else None
+        )
+        if _annotate_block(ch, old_ch):
+            if ch.get("kind") in {"math", "code", "tikz"}:
+                ch["changed"] = True
+            any_changed = True
+    return any_changed
+
+
 def _annotate_block(cur: dict[str, Any], old: dict[str, Any] | None) -> bool:
     """Mutate `cur` with inline diff markers and return True iff rendered content actually differs."""
     kind = cur.get("kind")
@@ -1397,35 +1665,68 @@ def _annotate_block(cur: dict[str, Any], old: dict[str, Any] | None) -> bool:
             out_items.append(marked)
             if chg:
                 any_changed = True
-        if any_changed:
+        if any_changed and new_items:
             cur["items"] = out_items
+
+        new_rich = cur.get("richItems")
+        old_rich = (old or {}).get("richItems")
+        if isinstance(new_rich, list):
+            old_rich_list = old_rich if isinstance(old_rich, list) else []
+            if old is None or len(old_rich_list) != len(new_rich):
+                any_changed = True
+            for idx, rit in enumerate(new_rich):
+                if not isinstance(rit, dict):
+                    continue
+                prev_rit = (
+                    old_rich_list[idx]
+                    if idx < len(old_rich_list) and isinstance(old_rich_list[idx], dict)
+                    else None
+                )
+                if prev_rit is not None:
+                    prev_txt = str(prev_rit.get("text") or "")
+                    if (
+                        str(rit.get("marker") or "") != str(prev_rit.get("marker") or "")
+                        or bool(rit.get("hasCustomMarker")) != bool(prev_rit.get("hasCustomMarker"))
+                    ):
+                        any_changed = True
+                elif old is not None and not old_rich_list and idx < len(old_items):
+                    prev_txt = str(old_items[idx])
+                else:
+                    prev_txt = ""
+                cur_txt = str(rit.get("text") or "")
+                marked_txt, txt_chg = _mark_inline_diff(prev_txt, cur_txt)
+                if txt_chg:
+                    rit["text"] = marked_txt
+                    any_changed = True
+                new_ch = rit.get("children") or []
+                old_ch = (prev_rit or {}).get("children") or []
+                if new_ch or old_ch:
+                    if _annotate_children(new_ch, old_ch, parent_is_new=(prev_rit is None)):
+                        any_changed = True
+        elif isinstance(old_rich, list) and old_rich:
+            any_changed = True
         return any_changed
 
-    if kind in {"theorem", "abstract", "callout"}:
+    if kind in {"theorem", "abstract", "callout", "quote"}:
         old_children = (old or {}).get("children") or []
         new_children = cur.get("children") or []
-        any_changed = old is None or len(old_children) != len(new_children)
+        any_changed = False
         if kind == "callout":
             old_t = (old or {}).get("title", "")
             marked_t, t_chg = _mark_inline_diff(old_t, cur.get("title", ""))
             if t_chg:
                 cur["title"] = marked_t
                 any_changed = True
-        for idx, ch in enumerate(new_children):
-            old_ch = old_children[idx] if idx < len(old_children) and old_children[idx].get("kind") == ch.get("kind") else None
-            ck = ch.get("kind")
-            if ck == "paragraph":
-                marked, chg = _mark_inline_diff((old_ch or {}).get("text", ""), ch.get("text", ""))
-                if chg:
-                    ch["text"] = marked
-                    any_changed = True
-            elif ck in {"list", "table", "callout", "figure", "algorithm"}:
-                if _annotate_block(ch, old_ch):
-                    any_changed = True
-            elif ck in {"math", "code", "tikz"}:
-                if _annotate_block(ch, old_ch):
-                    ch["changed"] = True
-                    any_changed = True
+        if new_children or old_children:
+            if _annotate_children(new_children, old_children, parent_is_new=(old is None)):
+                any_changed = True
+        elif old is None:
+            any_changed = True
+        if not new_children and (cur.get("text") or (old or {}).get("text")):
+            marked_q, q_chg = _mark_inline_diff(str((old or {}).get("text") or ""), str(cur.get("text") or ""))
+            if q_chg:
+                cur["text"] = marked_q
+                any_changed = True
         return any_changed
 
     if kind == "tikz":
@@ -1446,18 +1747,7 @@ def _annotate_block(cur: dict[str, Any], old: dict[str, Any] | None) -> bool:
         new_children = cur.get("children") or []
         old_children = (old or {}).get("children") or []
         if new_children or old_children:
-            if old is None or len(old_children) != len(new_children):
-                children_changed = True
-            for idx, ch in enumerate(new_children):
-                old_ch = (
-                    old_children[idx]
-                    if idx < len(old_children) and old_children[idx].get("kind") == ch.get("kind")
-                    else None
-                )
-                if _annotate_block(ch, old_ch):
-                    if ch.get("kind") in {"math", "code", "tikz"}:
-                        ch["changed"] = True
-                    children_changed = True
+            children_changed = _annotate_children(new_children, old_children, parent_is_new=(old is None))
         raw_changed = old is not None and _norm_raw_tex(cur.get("rawTex", "")) != _norm_raw_tex(old.get("rawTex", ""))
         return chg or imgs_changed or subfigs_changed or tikz_changed or children_changed or raw_changed
 
@@ -1502,6 +1792,65 @@ def _annotate_block(cur: dict[str, Any], old: dict[str, Any] | None) -> bool:
         return any_changed
 
     return False
+
+
+def _fast_line_opcodes(
+    old_lines: list[str],
+    new_lines: list[str],
+) -> list[tuple[str, int, int, int, int]]:
+    """Compute line opcodes quickly by trimming exact matching prefix/suffix before SequenceMatcher."""
+    n_old = len(old_lines)
+    n_new = len(new_lines)
+    if n_old == 0 and n_new == 0:
+        return []
+
+    p = 0
+    p_limit = min(n_old, n_new)
+    while p < p_limit and old_lines[p] == new_lines[p]:
+        p += 1
+    if p == n_old and p == n_new:
+        return [("equal", 0, n_old, 0, n_new)]
+
+    s = 0
+    s_limit = min(n_old - p, n_new - p)
+    while s < s_limit and old_lines[n_old - 1 - s] == new_lines[n_new - 1 - s]:
+        s += 1
+
+    old_end = n_old - s
+    new_end = n_new - s
+    old_mid = old_lines[p:old_end]
+    new_mid = new_lines[p:new_end]
+
+    if not old_mid and not new_mid:
+        return [("equal", 0, n_old, 0, n_new)]
+
+    ops: list[tuple[str, int, int, int, int]] = []
+    if p > 0:
+        ops.append(("equal", 0, p, 0, p))
+
+    if not old_mid:
+        ops.append(("insert", p, p, p, new_end))
+    elif not new_mid:
+        ops.append(("delete", p, old_end, p, p))
+    else:
+        use_autojunk = (len(old_mid) + len(new_mid)) > 1500
+        sm = difflib.SequenceMatcher(None, old_mid, new_mid, autojunk=use_autojunk)
+        for tag, i1, i2, j1, j2 in sm.get_opcodes():
+            ni1, ni2, nj1, nj2 = i1 + p, i2 + p, j1 + p, j2 + p
+            if tag == "equal" and ops and ops[-1][0] == "equal":
+                prev = ops[-1]
+                ops[-1] = ("equal", prev[1], ni2, prev[3], nj2)
+            else:
+                ops.append((tag, ni1, ni2, nj1, nj2))
+
+    if s > 0:
+        if ops and ops[-1][0] == "equal":
+            prev = ops[-1]
+            ops[-1] = ("equal", prev[1], n_old, prev[3], n_new)
+        else:
+            ops.append(("equal", old_end, n_old, new_end, n_new))
+
+    return ops
 
 
 def annotate_paper_diff(
@@ -1617,8 +1966,7 @@ def annotate_paper_diff(
         old_lines = _strip_bom(baseline_texts.get(rel, "")).splitlines()
         if new_lines == old_lines:
             continue
-        sm = difflib.SequenceMatcher(None, old_lines, new_lines, autojunk=False)
-        ops = sm.get_opcodes()
+        ops = _fast_line_opcodes(old_lines, new_lines)
         if any(tag in {"replace", "insert"} for tag, *_ in ops):
             opcodes_by_file[rel] = ops
             any_file_diff = True
@@ -1627,45 +1975,78 @@ def annotate_paper_diff(
         parsed["diff"] = base_meta
         return parsed
 
-    old_index: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    touched_by_idx: dict[int, tuple[bool, int, int]] = {}
+    needed_old_ranges: dict[str, list[tuple[int, int]]] = {}
     if any_file_diff:
-        old_blocks = _get_baseline_blocks(resolved_main, active_mode, baseline_texts)
+        for idx, blk in enumerate(blocks):
+            if blk.get("kind") == "bibliography":
+                continue
+            rel = str(blk.get("file") or "")
+            ops = opcodes_by_file.get(rel)
+            if not ops:
+                continue
+            l_start = int(blk.get("lineStart") or 1)
+            l_end = int(blk.get("lineEnd") or l_start)
+            touched, pure_insert, o_start, o_end = _map_range_hunk(ops, l_start, l_end)
+            if touched:
+                touched_by_idx[idx] = (pure_insert, o_start, o_end)
+                if not pure_insert:
+                    needed_old_ranges.setdefault(rel, []).append((o_start, o_end))
+
+    old_index: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    if needed_old_ranges:
+        sliced_texts: dict[str, str] | None = None
+        any_sliced = False
+        candidate_sliced: dict[str, str] = {}
+        for rel, b_txt in baseline_texts.items():
+            s_txt = _slice_baseline_text_for_ranges(
+                b_txt,
+                needed_old_ranges.get(rel, []),
+                is_main=(rel == resolved_main.name),
+            )
+            if s_txt is not None:
+                candidate_sliced[rel] = s_txt
+                any_sliced = True
+            else:
+                candidate_sliced[rel] = b_txt
+        if any_sliced:
+            sliced_texts = candidate_sliced
+            old_blocks = parse_blocks_with_overrides(resolved_main, sliced_texts)
+        else:
+            old_blocks = _get_baseline_blocks(resolved_main, active_mode, baseline_texts)
         for ob in old_blocks:
             ok = (str(ob.get("file") or ""), str(ob.get("kind") or ""))
             old_index.setdefault(ok, []).append(ob)
 
     changed_ids: list[str] = []
-    for blk in blocks:
+    for idx, blk in enumerate(blocks):
         kind = blk.get("kind")
         if kind == "bibliography":
             continue
         rel = str(blk.get("file") or "")
-        ops = opcodes_by_file.get(rel)
         blk_marked = False
-        if ops:
-            l_start = int(blk.get("lineStart") or 1)
-            l_end = int(blk.get("lineEnd") or l_start)
-            touched, pure_insert, o_start, o_end = _map_range_hunk(ops, l_start, l_end)
-            if touched:
-                matched_old: dict[str, Any] | None = None
-                if not pure_insert:
-                    cands = [
-                        ob
-                        for ob in old_index.get((rel, str(kind)), [])
-                        if int(ob.get("lineEnd") or 1) >= o_start and int(ob.get("lineStart") or 1) <= o_end
-                    ]
-                    matched_old = _pick_matching_old_block(blk, cands)
+        hit_info = touched_by_idx.get(idx)
+        if hit_info is not None:
+            pure_insert, o_start, o_end = hit_info
+            matched_old: dict[str, Any] | None = None
+            if not pure_insert:
+                cands = [
+                    ob
+                    for ob in old_index.get((rel, str(kind)), [])
+                    if int(ob.get("lineEnd") or 1) >= o_start and int(ob.get("lineStart") or 1) <= o_end
+                ]
+                matched_old = _pick_matching_old_block(blk, cands)
 
-                if _annotate_block(blk, matched_old):
-                    blk["changed"] = True
-                    blk["changeType"] = "inserted" if matched_old is None else "modified"
-                    if matched_old is not None:
-                        old_plain = _block_plain_text(matched_old)
-                        new_plain = _block_plain_text(blk)
-                        if old_plain != new_plain and (old_plain or new_plain):
-                            blk["diffCompare"] = _build_diff_segments(old_plain, new_plain)
-                    changed_ids.append(str(blk.get("id")))
-                    blk_marked = True
+            if _annotate_block(blk, matched_old):
+                blk["changed"] = True
+                blk["changeType"] = "inserted" if matched_old is None else "modified"
+                if matched_old is not None:
+                    old_plain = _block_plain_text(matched_old)
+                    new_plain = _block_plain_text(blk)
+                    if old_plain != new_plain and (old_plain or new_plain):
+                        blk["diffCompare"] = _build_diff_segments(old_plain, new_plain)
+                changed_ids.append(str(blk.get("id")))
+                blk_marked = True
 
         if kind == "figure" and changed_fig_rels:
             blk_changed_imgs = [img for img in (blk.get("images") or []) if img in changed_fig_rels]
@@ -1710,8 +2091,8 @@ def _match_blocks_in_hunk(
     scored: list[tuple[float, int, int]] = []
     new_sigs = [_sig(nb) for nb in new_blocks]
     old_sigs = [_sig(ob) for ob in old_blocks]
-    new_labels = [set(nb.get("labels") or []) for nb in new_blocks]
-    old_labels = [set(ob.get("labels") or []) for ob in old_blocks]
+    new_labels = [_collect_block_labels(nb) for nb in new_blocks]
+    old_labels = [_collect_block_labels(ob) for ob in old_blocks]
 
     for ni, nb in enumerate(new_blocks):
         npos = _rel_pos(nb, j1, j_span)
@@ -1815,8 +2196,7 @@ def revert_block_to_baseline(
     if b0 >= len(new_lines) or b1 <= b0:
         return {"ok": False, "error": "目标块行号超出文件范围，请刷新后再试"}
 
-    sm = difflib.SequenceMatcher(None, old_lines, new_lines, autojunk=False)
-    ops = sm.get_opcodes()
+    ops = _fast_line_opcodes(old_lines, new_lines)
     hit_ops = [op for op in ops if op[0] != "equal" and not (op[4] <= b0 or op[3] >= b1)]
     if not hit_ops:
         if blk.get("changedImages"):

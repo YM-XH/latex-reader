@@ -1,7 +1,7 @@
 {
   "name": "latex-reader",
   "displayName": "LaTeX Reader",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Zero-compile KaTeX & PDF dual-view LaTeX manuscript reader with live diff highlights, single-block revert, TikZ compilation, and line-anchored review comments.",
   "logo": "assets/logo.svg",
   "author": "YM-XH",

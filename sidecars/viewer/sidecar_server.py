@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import base64
+import binascii
+import gzip
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as _StdThreadingHTTPServer
 import json
 import locale
@@ -48,6 +50,7 @@ from comment_store import (  # noqa: E402
 from diff_tracker import (  # noqa: E402
     annotate_paper_diff,
     detect_figure_changes,
+    get_content_diff_revision,
     get_diff_revision,
     mark_reviewed,
     revert_block_to_baseline,
@@ -57,6 +60,17 @@ from latex_parser import (  # noqa: E402
     parse_latex_paper,
     resolve_figure_path,
     resolve_main_tex,
+)
+from render_cache import (  # noqa: E402
+    MAX_HTML_GZ_BYTES,
+    collect_paper_dep_entries,
+    compute_figure_dep_sig,
+    get_ram_cached_paper,
+    get_render_html_gz,
+    has_render_html_cache,
+    load_cached_paper,
+    save_cached_paper,
+    save_render_html_cache,
 )
 from tikz_renderer import (  # noqa: E402
     PYMUPDF_LOCK,
@@ -105,10 +119,12 @@ class ThreadingHTTPServer(_StdThreadingHTTPServer):
 _FIG_BYTES_CACHE: dict[str, tuple[int, int, str, int, str, bytes]] = {}
 _FIG_CACHE_LOCK = threading.Lock()
 _TIKZ_META_CACHE: dict[str, tuple[str, str]] = {}
+_PAPER_PREAMBLE_CACHE: dict[str, tuple[float, str, bool]] = {}
 _TIKZ_META_LOCK = threading.Lock()
 _PYMUPDF_LOCK = PYMUPDF_LOCK
 _MAX_FIG_CACHE = 64
-_MAX_TIKZ_META = 128
+_MAX_TIKZ_META = 512
+_MAX_PAPER_PREAMBLE_CACHE = 64
 
 _SERVER_VERSION = read_plugin_version(PLUGIN_ROOT)
 _WATCHED_BACKEND_FILES: tuple[Path, ...] = (
@@ -116,6 +132,7 @@ _WATCHED_BACKEND_FILES: tuple[Path, ...] = (
     SERVER_DIR / "latex_parser.py",
     SERVER_DIR / "diff_tracker.py",
     SERVER_DIR / "comment_store.py",
+    SERVER_DIR / "render_cache.py",
     SERVER_DIR / "tikz_renderer.py",
     SERVER_DIR / "update_checker.py",
     PLUGIN_ROOT / "plugin.json",
@@ -307,19 +324,144 @@ def _render_figure_bytes(
     return mime, raw_bytes
 
 
-def _cache_tikz_meta(parsed: dict[str, Any]) -> None:
-    preamble = str(parsed.pop("tikzPreamble", "") or "")
-    sources = parsed.pop("tikzSources", None)
-    if isinstance(sources, dict) and sources:
-        with _TIKZ_META_LOCK:
+def _norm_tex_cache_key(tex_path: str | Path) -> str:
+    try:
+        return os.path.normcase(str(Path(tex_path).expanduser().resolve()))
+    except Exception:
+        return os.path.normcase(str(tex_path))
+
+
+def _find_block_raw_tex(blocks: list[dict[str, Any]], block_id: str) -> str | None:
+    for blk in blocks:
+        if not isinstance(blk, dict):
+            continue
+        if str(blk.get("id") or "") == block_id:
+            raw = blk.get("rawTex")
+            return str(raw) if raw is not None else ""
+        children = blk.get("children")
+        if isinstance(children, list) and children:
+            found = _find_block_raw_tex(children, block_id)
+            if found is not None:
+                return found
+        rich_items = blk.get("richItems")
+        if isinstance(rich_items, list) and rich_items:
+            for item in rich_items:
+                if isinstance(item, dict) and isinstance(item.get("children"), list):
+                    found = _find_block_raw_tex(item["children"], block_id)
+                    if found is not None:
+                        return found
+    return None
+
+
+_ORIG_FIND_TEX_ENGINE = find_tex_engine
+_TEX_ENGINE_AVAIL_LOCK = threading.Lock()
+_TEX_ENGINE_AVAIL_CACHE: tuple[str, float, tuple[bool, bool]] | None = None
+_TEX_ENGINE_AVAIL_TTL = 30.0
+
+
+def _get_tex_engine_availability() -> tuple[bool, bool]:
+    global _TEX_ENGINE_AVAIL_CACHE
+    if find_tex_engine is not _ORIG_FIND_TEX_ENGINE:
+        return (bool(find_tex_engine(prefer_cjk=True)[0]), bool(find_tex_engine(prefer_cjk=False)[0]))
+    path_env = os.environ.get("PATH", "")
+    now = time.monotonic()
+    with _TEX_ENGINE_AVAIL_LOCK:
+        cached = _TEX_ENGINE_AVAIL_CACHE
+        if cached is not None and cached[0] == path_env and (now - cached[1]) < _TEX_ENGINE_AVAIL_TTL:
+            return cached[2]
+    pair = (bool(find_tex_engine(prefer_cjk=True)[0]), bool(find_tex_engine(prefer_cjk=False)[0]))
+    with _TEX_ENGINE_AVAIL_LOCK:
+        _TEX_ENGINE_AVAIL_CACHE = (path_env, now, pair)
+    return pair
+
+
+def _is_pdfjs_available() -> bool:
+    return (PDFJS_DIR / "pdf.min.mjs").is_file() and (PDFJS_DIR / "pdf.worker.min.mjs").is_file()
+
+
+def _get_diff_flavor() -> str:
+    manual_git = False
+    kw = getattr(annotate_paper_diff, "keywords", None)
+    if isinstance(kw, dict):
+        manual_git = bool(kw.get("manual_git"))
+    import diff_tracker as _dt  # noqa: E402
+
+    turn_label = str(getattr(_dt, "_MODE_LABELS", {}).get("turn", ""))
+    return f"mg{int(manual_git)}:{turn_label}"
+
+
+def _has_path_traversal(raw: str) -> bool:
+    if not isinstance(raw, str):
+        return True
+    s = raw.strip()
+    return (
+        not s
+        or "\x00" in s
+        or s.replace("\\", "/").startswith("//")
+        or any(part == ".." for part in Path(s).parts)
+        or ".." in s.replace("\\", "/").split("/")
+    )
+
+
+def _populate_tikz_meta(
+    tex_path: str | Path | None,
+    mtime_val: float,
+    is_cjk: bool,
+    tikz_preamble: str,
+    block_preamble: str,
+    sources: dict[str, Any] | None,
+) -> None:
+    effective_block_preamble = block_preamble or tikz_preamble
+    with _TIKZ_META_LOCK:
+        if tex_path:
+            pkey = _norm_tex_cache_key(str(tex_path))
+            if pkey in _PAPER_PREAMBLE_CACHE:
+                _PAPER_PREAMBLE_CACHE.pop(pkey, None)
+            elif len(_PAPER_PREAMBLE_CACHE) >= _MAX_PAPER_PREAMBLE_CACHE:
+                oldest_pkey = next(iter(_PAPER_PREAMBLE_CACHE), None)
+                if oldest_pkey is not None:
+                    _PAPER_PREAMBLE_CACHE.pop(oldest_pkey, None)
+            _PAPER_PREAMBLE_CACHE[pkey] = (mtime_val, effective_block_preamble, bool(is_cjk))
+        if isinstance(sources, dict) and sources:
             for h, code in sources.items():
-                if len(_TIKZ_META_CACHE) >= _MAX_TIKZ_META:
+                h_key = str(h)
+                if h_key in _TIKZ_META_CACHE:
+                    _TIKZ_META_CACHE.pop(h_key, None)
+                elif len(_TIKZ_META_CACHE) >= _MAX_TIKZ_META:
                     oldest_key = next(iter(_TIKZ_META_CACHE), None)
                     if oldest_key is not None:
                         _TIKZ_META_CACHE.pop(oldest_key, None)
-                _TIKZ_META_CACHE[str(h)] = (preamble, str(code))
-    parsed["texEngineAvailable"] = bool(find_tex_engine(prefer_cjk=bool(parsed.get("isCjk")))[0])
-    parsed["pdfJsAvailable"] = (PDFJS_DIR / "pdf.min.mjs").is_file() and (PDFJS_DIR / "pdf.worker.min.mjs").is_file()
+                _TIKZ_META_CACHE[h_key] = (tikz_preamble, str(code))
+
+
+def _cache_tikz_meta(parsed: dict[str, Any]) -> dict[str, Any]:
+    tikz_preamble = str(parsed.pop("tikzPreamble", "") or "")
+    block_preamble = str(parsed.pop("blockTexPreamble", "") or "") or tikz_preamble
+    sources = parsed.pop("tikzSources", None)
+    sources_clean = {str(h): str(code) for h, code in sources.items()} if isinstance(sources, dict) else {}
+    tex_path_raw = parsed.get("texPath")
+    mtime_raw = parsed.get("mtime")
+    try:
+        mtime_val = float(mtime_raw) if mtime_raw is not None else 0.0
+    except (TypeError, ValueError):
+        mtime_val = 0.0
+    is_cjk = bool(parsed.get("isCjk"))
+    _populate_tikz_meta(
+        tex_path_raw,
+        mtime_val,
+        is_cjk,
+        tikz_preamble,
+        block_preamble,
+        sources_clean,
+    )
+    cjk_avail, std_avail = _get_tex_engine_availability()
+    parsed["texEngineAvailable"] = bool(cjk_avail if is_cjk else std_avail)
+    parsed["pdfJsAvailable"] = _is_pdfjs_available()
+    return {
+        "tikzPreamble": tikz_preamble,
+        "blockTexPreamble": block_preamble,
+        "tikzSources": sources_clean,
+    }
 
 
 def _resolve_tikz_source(tex_path: str, tikz_hash: str) -> tuple[str, str] | None:
@@ -425,16 +567,92 @@ def _dispatch_tool_inner(name: str, args: dict[str, Any]) -> dict[str, Any]:
         if not main_tex.is_file():
             return {"ok": False, "error": f"File not found: {main_tex}"}
         save_app_state(DEFAULT_DATA_DIR, str(main_tex))
-        parsed = parse_latex_paper(main_tex)
-        _cache_tikz_meta(parsed)
         detect_figure_changes(DEFAULT_DATA_DIR, main_tex)
-        annotate_paper_diff(
+        req_mode_raw = args.get("diff_mode")
+        req_mode = (
+            req_mode_raw.strip().lower()
+            if isinstance(req_mode_raw, str) and req_mode_raw.strip()
+            else None
+        )
+        diff_rev = get_diff_revision(DEFAULT_DATA_DIR, main_tex)
+        content_diff_rev = get_content_diff_revision(DEFAULT_DATA_DIR, main_tex)
+        fig_sig = compute_figure_dep_sig(main_tex)
+        tex_eng_pair = _get_tex_engine_availability()
+        pdf_js_avail = _is_pdfjs_available()
+        diff_flavor = _get_diff_flavor()
+
+        skip_cache = req_mode == "auto" and ":auto:" not in f":{content_diff_rev}:"
+        cached = (
+            None
+            if skip_cache
+            else load_cached_paper(
+                DEFAULT_DATA_DIR,
+                main_tex,
+                requested_mode=req_mode,
+                diff_rev=content_diff_rev,
+                fig_sig=fig_sig,
+                tex_engine_available=tex_eng_pair,
+                pdf_js_available=pdf_js_avail,
+                diff_flavor=diff_flavor,
+            )
+        )
+        if cached is not None:
+            parsed, tikz_meta, render_key, cache_hit = cached
+            mtime_raw = parsed.get("mtime")
+            try:
+                mtime_val = float(mtime_raw) if mtime_raw is not None else 0.0
+            except (TypeError, ValueError):
+                mtime_val = 0.0
+            is_cjk = bool(parsed.get("isCjk"))
+            _populate_tikz_meta(
+                parsed.get("texPath") or str(main_tex),
+                mtime_val,
+                is_cjk,
+                str(tikz_meta.get("tikzPreamble") or ""),
+                str(tikz_meta.get("blockTexPreamble") or ""),
+                tikz_meta.get("tikzSources") if isinstance(tikz_meta.get("tikzSources"), dict) else None,
+            )
+            parsed["texEngineAvailable"] = bool(tex_eng_pair[0] if is_cjk else tex_eng_pair[1])
+            parsed["pdfJsAvailable"] = pdf_js_avail
+        else:
+            parsed = parse_latex_paper(main_tex)
+            extra_bib_files = parsed.pop("bibFiles", [])
+            tikz_meta = _cache_tikz_meta(parsed)
+            annotate_paper_diff(
+                DEFAULT_DATA_DIR,
+                main_tex,
+                parsed,
+                requested_mode=req_mode,
+            )
+            sync_latest_snapshots(DEFAULT_DATA_DIR, main_tex)
+            diff_rev = get_diff_revision(DEFAULT_DATA_DIR, main_tex)
+            content_diff_rev = get_content_diff_revision(DEFAULT_DATA_DIR, main_tex)
+            fig_sig = compute_figure_dep_sig(main_tex)
+            deps = collect_paper_dep_entries(main_tex, extra_bib_files=extra_bib_files)
+            active_diff_mode = str((parsed.get("diff") or {}).get("mode") or "none")
+            render_key = save_cached_paper(
+                DEFAULT_DATA_DIR,
+                main_tex,
+                requested_mode=req_mode,
+                diff_rev=content_diff_rev,
+                active_diff_mode=active_diff_mode,
+                fig_sig=fig_sig,
+                tex_engine_available=tex_eng_pair,
+                pdf_js_available=pdf_js_avail,
+                deps=deps,
+                tikz_meta=tikz_meta,
+                paper=parsed,
+                diff_flavor=diff_flavor,
+            )
+            cache_hit = "miss"
+
+        ui_rev = _get_ui_rev()
+        has_render_cache = has_render_html_cache(
             DEFAULT_DATA_DIR,
             main_tex,
-            parsed,
-            requested_mode=args.get("diff_mode"),
+            render_key=render_key,
+            ui_rev=ui_rev,
         )
-        sync_latest_snapshots(DEFAULT_DATA_DIR, main_tex)
         comments = list_comments(main_tex.parent)
         recent = load_app_state(DEFAULT_DATA_DIR).get("recent", [])
         return {
@@ -442,7 +660,11 @@ def _dispatch_tool_inner(name: str, args: dict[str, Any]) -> dict[str, Any]:
             "paper": parsed,
             "comments": comments,
             "recent": recent,
-            "diffRev": get_diff_revision(DEFAULT_DATA_DIR, main_tex),
+            "diffRev": diff_rev,
+            "renderKey": render_key,
+            "uiRev": ui_rev,
+            "hasRenderCache": has_render_cache,
+            "paperCacheHit": cache_hit,
         }
 
     if name == "app_mark_reviewed":
@@ -455,8 +677,28 @@ def _dispatch_tool_inner(name: str, args: dict[str, Any]) -> dict[str, Any]:
             return {"ok": False, "error": f"File not found: {main_tex}"}
         mark_reviewed(DEFAULT_DATA_DIR, main_tex)
         parsed = parse_latex_paper(main_tex)
-        _cache_tikz_meta(parsed)
+        extra_bib_files = parsed.pop("bibFiles", [])
+        tikz_meta = _cache_tikz_meta(parsed)
         annotate_paper_diff(DEFAULT_DATA_DIR, main_tex, parsed)
+        diff_rev = get_diff_revision(DEFAULT_DATA_DIR, main_tex)
+        content_diff_rev = get_content_diff_revision(DEFAULT_DATA_DIR, main_tex)
+        fig_sig = compute_figure_dep_sig(main_tex)
+        deps = collect_paper_dep_entries(main_tex, extra_bib_files=extra_bib_files)
+        active_diff_mode = str((parsed.get("diff") or {}).get("mode") or "none")
+        render_key = save_cached_paper(
+            DEFAULT_DATA_DIR,
+            main_tex,
+            requested_mode=None,
+            diff_rev=content_diff_rev,
+            active_diff_mode=active_diff_mode,
+            fig_sig=fig_sig,
+            tex_engine_available=_get_tex_engine_availability(),
+            pdf_js_available=_is_pdfjs_available(),
+            deps=deps,
+            tikz_meta=tikz_meta,
+            paper=parsed,
+            diff_flavor=_get_diff_flavor(),
+        )
         comments = list_comments(main_tex.parent)
         recent = load_app_state(DEFAULT_DATA_DIR).get("recent", [])
         return {
@@ -464,7 +706,11 @@ def _dispatch_tool_inner(name: str, args: dict[str, Any]) -> dict[str, Any]:
             "paper": parsed,
             "comments": comments,
             "recent": recent,
-            "diffRev": get_diff_revision(DEFAULT_DATA_DIR, main_tex),
+            "diffRev": diff_rev,
+            "renderKey": render_key,
+            "uiRev": _get_ui_rev(),
+            "hasRenderCache": False,
+            "paperCacheHit": "miss",
         }
 
     if name == "app_revert_block":
@@ -478,24 +724,50 @@ def _dispatch_tool_inner(name: str, args: dict[str, Any]) -> dict[str, Any]:
         block_id = str(args.get("block_id") or args.get("blockId") or "").strip()
         if not block_id:
             return {"ok": False, "error": "Missing block_id"}
+        req_mode_raw = args.get("diff_mode")
+        req_mode = (
+            req_mode_raw.strip().lower()
+            if isinstance(req_mode_raw, str) and req_mode_raw.strip()
+            else None
+        )
         cur_parsed = parse_latex_paper(main_tex)
         rev_res = revert_block_to_baseline(
             DEFAULT_DATA_DIR,
             main_tex,
             cur_parsed,
             block_id=block_id,
-            requested_mode=args.get("diff_mode"),
+            requested_mode=req_mode,
             expected_raw_tex=args.get("expected_raw_tex"),
         )
         if not rev_res.get("ok"):
             return rev_res
         parsed = parse_latex_paper(main_tex)
-        _cache_tikz_meta(parsed)
+        extra_bib_files = parsed.pop("bibFiles", [])
+        tikz_meta = _cache_tikz_meta(parsed)
         annotate_paper_diff(
             DEFAULT_DATA_DIR,
             main_tex,
             parsed,
-            requested_mode=args.get("diff_mode"),
+            requested_mode=req_mode,
+        )
+        diff_rev = get_diff_revision(DEFAULT_DATA_DIR, main_tex)
+        content_diff_rev = get_content_diff_revision(DEFAULT_DATA_DIR, main_tex)
+        fig_sig = compute_figure_dep_sig(main_tex)
+        deps = collect_paper_dep_entries(main_tex, extra_bib_files=extra_bib_files)
+        active_diff_mode = str((parsed.get("diff") or {}).get("mode") or "none")
+        render_key = save_cached_paper(
+            DEFAULT_DATA_DIR,
+            main_tex,
+            requested_mode=req_mode,
+            diff_rev=content_diff_rev,
+            active_diff_mode=active_diff_mode,
+            fig_sig=fig_sig,
+            tex_engine_available=_get_tex_engine_availability(),
+            pdf_js_available=_is_pdfjs_available(),
+            deps=deps,
+            tikz_meta=tikz_meta,
+            paper=parsed,
+            diff_flavor=_get_diff_flavor(),
         )
         comments = list_comments(main_tex.parent)
         recent = load_app_state(DEFAULT_DATA_DIR).get("recent", [])
@@ -504,7 +776,11 @@ def _dispatch_tool_inner(name: str, args: dict[str, Any]) -> dict[str, Any]:
             "paper": parsed,
             "comments": comments,
             "recent": recent,
-            "diffRev": get_diff_revision(DEFAULT_DATA_DIR, main_tex),
+            "diffRev": diff_rev,
+            "renderKey": render_key,
+            "uiRev": _get_ui_rev(),
+            "hasRenderCache": False,
+            "paperCacheHit": "miss",
         }
 
     if name == "app_synctex_edit":
@@ -561,6 +837,125 @@ def _dispatch_tool_inner(name: str, args: dict[str, Any]) -> dict[str, Any]:
             "mime": "image/png",
             "cached": bool(res.get("cached")),
             "dataUrl": f"data:image/png;base64,{base64.b64encode(raw_bytes).decode('ascii')}",
+        }
+
+    if name == "app_render_block_tex":
+        raw_target = args.get("tex_path")
+        if raw_target is None or (isinstance(raw_target, str) and not raw_target.strip()):
+            raw_target = args.get("tex")
+        if raw_target is not None and not isinstance(raw_target, str):
+            return {"ok": False, "error": "Invalid tex_path"}
+        if isinstance(raw_target, str) and raw_target.strip():
+            raw_str = raw_target.strip()
+            if (
+                "\x00" in raw_str
+                or any(part == ".." for part in Path(raw_str).parts)
+                or ".." in raw_str.replace("\\", "/").split("/")
+            ):
+                return {"ok": False, "error": "Invalid tex_path: path traversal is not allowed"}
+            target = raw_str
+        else:
+            target = discover_default_tex(DEFAULT_DATA_DIR)
+        if not target:
+            return {"ok": False, "error": "No active .tex file found."}
+        if any(part == ".." for part in Path(str(target)).parts):
+            return {"ok": False, "error": "Invalid tex_path: path traversal is not allowed"}
+        main_tex = resolve_main_tex(target)
+        if main_tex.suffix.lower() != ".tex" or not main_tex.is_file():
+            return {"ok": False, "error": f"File not found or not a .tex file: {main_tex}"}
+        block_id = str(args.get("block_id") or args.get("blockId") or "").strip()
+        try:
+            max_width = max(400, min(2000, int(args.get("w") or 1200)))
+        except (TypeError, ValueError):
+            max_width = 1200
+
+        raw_tex_arg = args.get("raw_tex")
+        if raw_tex_arg is None and "rawTex" in args:
+            raw_tex_arg = args.get("rawTex")
+        if raw_tex_arg is not None and not isinstance(raw_tex_arg, str):
+            return {"ok": False, "error": "Invalid raw_tex"}
+        snippet_tex = raw_tex_arg if (raw_tex_arg is not None and raw_tex_arg.strip()) else ""
+        if not block_id and not snippet_tex:
+            return {"ok": False, "error": "Missing block_id or raw_tex"}
+        if snippet_tex and len(snippet_tex) > 32768:
+            return {"ok": False, "error": "TeX snippet exceeds 32 KiB limit"}
+
+        pkey = _norm_tex_cache_key(main_tex)
+        try:
+            cur_mtime = main_tex.stat().st_mtime
+        except OSError:
+            cur_mtime = 0.0
+        cached_entry: tuple[float, str, bool] | None = None
+        with _TIKZ_META_LOCK:
+            hit = _PAPER_PREAMBLE_CACHE.get(pkey)
+            if hit is not None and (cur_mtime == 0.0 or hit[0] == cur_mtime):
+                cached_entry = hit
+
+        if cached_entry is not None and not snippet_tex and block_id:
+            ram_paper = get_ram_cached_paper(DEFAULT_DATA_DIR, main_tex)
+            if ram_paper is not None:
+                found_ram = _find_block_raw_tex(ram_paper.get("blocks") or [], block_id)
+                if found_ram is not None:
+                    if not found_ram.strip():
+                        return {"ok": False, "error": f"Block has no raw TeX source: {block_id}"}
+                    if len(found_ram) > 32768:
+                        return {"ok": False, "error": "TeX snippet exceeds 32 KiB limit"}
+                    snippet_tex = found_ram
+
+        if cached_entry is not None and snippet_tex:
+            preamble, is_cjk = cached_entry[1], cached_entry[2]
+        else:
+            parsed = parse_latex_paper(main_tex)
+            preamble = str(parsed.get("blockTexPreamble") or parsed.get("tikzPreamble") or "")
+            is_cjk = bool(parsed.get("isCjk"))
+            _cache_tikz_meta(parsed)
+            if not snippet_tex:
+                found = _find_block_raw_tex(parsed.get("blocks") or [], block_id)
+                if found is None:
+                    return {"ok": False, "error": f"Block not found: {block_id}"}
+                if not found.strip():
+                    return {"ok": False, "error": f"Block has no raw TeX source: {block_id}"}
+                if len(found) > 32768:
+                    return {"ok": False, "error": "TeX snippet exceeds 32 KiB limit"}
+                snippet_tex = found
+
+        import tikz_renderer as _tikz_mod  # noqa: E402
+
+        render_fn = getattr(_tikz_mod, "render_tex_snippet", None)
+        if callable(render_fn):
+            res = render_fn(
+                DEFAULT_DATA_DIR,
+                preamble,
+                snippet_tex,
+                prefer_cjk=is_cjk,
+                max_width=max_width,
+            )
+        else:
+            res = _tikz_mod.render_tikz_block(
+                DEFAULT_DATA_DIR,
+                preamble,
+                snippet_tex,
+                max_width=max_width,
+            )
+        if not res.get("ok"):
+            return {
+                "ok": False,
+                "available": bool(res.get("available")),
+                "error": str(res.get("error") or "render failed"),
+            }
+        raw_bytes = res["bytes"]
+        if len(raw_bytes) > 6 * 1024 * 1024:
+            return {
+                "ok": False,
+                "available": True,
+                "error": "Rendered block exceeds 6 MiB transfer limit",
+            }
+        mime = str(res.get("mime") or "image/png")
+        return {
+            "ok": True,
+            "mime": mime,
+            "cached": bool(res.get("cached")),
+            "dataUrl": f"data:{mime};base64,{base64.b64encode(raw_bytes).decode('ascii')}",
         }
 
     if name == "app_check_mtime":
@@ -642,6 +1037,77 @@ def _dispatch_tool_inner(name: str, args: dict[str, Any]) -> dict[str, Any]:
             "comments": list_comments(paper_dir),
             "diffRev": get_diff_revision(DEFAULT_DATA_DIR, main_tex),
         }
+
+    if name == "app_get_render_cache":
+        raw_tex = args.get("tex_path")
+        if raw_tex is None or (isinstance(raw_tex, str) and not raw_tex.strip()):
+            raw_tex = args.get("tex")
+        if not isinstance(raw_tex, str) or _has_path_traversal(raw_tex):
+            return {"ok": False, "error": "Invalid tex_path"}
+        main_tex = resolve_main_tex(raw_tex.strip())
+        if main_tex.suffix.lower() != ".tex" or not main_tex.is_file():
+            return {"ok": False, "error": f"File not found: {main_tex}"}
+        render_key = str(args.get("render_key") or args.get("key") or "").strip()
+        ui_rev = str(args.get("ui_rev") or args.get("uiRev") or "").strip()
+        gz_bytes = get_render_html_gz(
+            DEFAULT_DATA_DIR,
+            main_tex,
+            render_key=render_key,
+            ui_rev=ui_rev,
+        )
+        if gz_bytes is None or len(gz_bytes) > 3_500_000:
+            return {"ok": True, "miss": True}
+        return {
+            "ok": True,
+            "encoding": "gzip+base64",
+            "data": base64.b64encode(gz_bytes).decode("ascii"),
+        }
+
+    if name == "app_save_render_cache":
+        raw_tex = args.get("tex_path")
+        if raw_tex is None or (isinstance(raw_tex, str) and not raw_tex.strip()):
+            raw_tex = args.get("tex")
+        if not isinstance(raw_tex, str) or _has_path_traversal(raw_tex):
+            return {"ok": False, "error": "Invalid tex_path"}
+        main_tex = resolve_main_tex(raw_tex.strip())
+        if main_tex.suffix.lower() != ".tex" or not main_tex.is_file():
+            return {"ok": False, "error": f"File not found: {main_tex}"}
+        render_key = str(args.get("render_key") or args.get("key") or "").strip()
+        ui_rev = str(args.get("ui_rev") or args.get("uiRev") or "").strip()
+        encoding = str(args.get("encoding") or "gzip+base64").strip().lower()
+        data_val = args.get("data")
+        if not isinstance(data_val, str) or not data_val:
+            return {"ok": False, "error": "Missing data"}
+        max_mcp_bytes = 4 * 1024 * 1024
+        if encoding == "gzip+base64":
+            if len(data_val) > 6_000_000:
+                return {"ok": False, "error": "Render cache payload exceeds 4 MiB MCP limit"}
+            try:
+                raw_bytes = base64.b64decode(data_val, validate=True)
+            except (binascii.Error, ValueError) as exc:
+                return {"ok": False, "error": f"Invalid base64 data: {exc}"}
+            if len(raw_bytes) == 0 or len(raw_bytes) > max_mcp_bytes:
+                return {"ok": False, "error": "Render cache payload exceeds 4 MiB MCP limit"}
+            is_gzipped = True
+        elif encoding == "json":
+            raw_bytes = data_val.encode("utf-8")
+            if len(raw_bytes) == 0 or len(raw_bytes) > max_mcp_bytes:
+                return {"ok": False, "error": "Render cache payload exceeds 4 MiB MCP limit"}
+            is_gzipped = False
+        else:
+            return {"ok": False, "error": f"Unsupported encoding: {encoding}"}
+        try:
+            saved = save_render_html_cache(
+                DEFAULT_DATA_DIR,
+                main_tex,
+                render_key=render_key,
+                ui_rev=ui_rev,
+                raw_bytes=raw_bytes,
+                is_gzipped=is_gzipped,
+            )
+            return {"ok": True, "gzBytes": saved["gzBytes"]}
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
 
     if name == "app_delete_comment":
         main_tex = resolve_main_tex(str(args["tex_path"]))
@@ -867,6 +1333,60 @@ class SidecarHandler(BaseHTTPRequestHandler):
                 return
             self._send_bytes(200, "image/png", res["bytes"], cache_control="private, max-age=86400")
             return
+        if path == "/api/render-cache":
+            qs = parse_qs(parsed.query)
+            tex = ((qs.get("tex") or [""])[0]).strip()
+            key = ((qs.get("key") or [""])[0]).strip()
+            ui_rev = ((qs.get("uiRev") or [""])[0]).strip()
+            if not tex or not key or not ui_rev:
+                self._send_json(400, {"ok": False, "error": "Missing tex, key, or uiRev"})
+                return
+            if _has_path_traversal(tex):
+                self._send_json(400, {"ok": False, "error": "Invalid tex parameter"})
+                return
+            try:
+                main_tex = resolve_main_tex(tex)
+                if main_tex.suffix.lower() != ".tex" or not main_tex.is_file():
+                    self._send_json(404, {"ok": False, "error": "Paper not found"})
+                    return
+            except Exception as exc:
+                self._send_json(404, {"ok": False, "error": str(exc)})
+                return
+            gz_bytes = get_render_html_gz(
+                DEFAULT_DATA_DIR,
+                main_tex,
+                render_key=key,
+                ui_rev=ui_rev,
+            )
+            if gz_bytes is None:
+                self._send_json(404, {"ok": False, "error": "Cache miss"})
+                return
+            accept_enc = (self.headers.get("Accept-Encoding") or "").lower()
+            if "gzip" in accept_enc:
+                self._lr_is_html = False
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Encoding", "gzip")
+                self.send_header("Vary", "Accept-Encoding")
+                self.send_header("Content-Length", str(len(gz_bytes)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(gz_bytes)
+                return
+            try:
+                plain_bytes = gzip.decompress(gz_bytes)
+            except Exception:
+                self._send_json(404, {"ok": False, "error": "Cache miss"})
+                return
+            self._lr_is_html = False
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Vary", "Accept-Encoding")
+            self.send_header("Content-Length", str(len(plain_bytes)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(plain_bytes)
+            return
         if path == "/api/pdf":
             qs = parse_qs(parsed.query)
             tex = (qs.get("tex") or [""])[0]
@@ -977,7 +1497,62 @@ class SidecarHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         if not self._check_request_security():
             return
-        path = urlparse(self.path).path
+        parsed = urlparse(self.path)
+        path = parsed.path
+        if path == "/api/render-cache":
+            qs = parse_qs(parsed.query)
+            tex = ((qs.get("tex") or [""])[0]).strip()
+            key = ((qs.get("key") or [""])[0]).strip()
+            ui_rev = ((qs.get("uiRev") or [""])[0]).strip()
+            if not tex or not key or not ui_rev:
+                self._send_json(400, {"ok": False, "error": "Missing tex, key, or uiRev"})
+                return
+            if _has_path_traversal(tex):
+                self._send_json(400, {"ok": False, "error": "Invalid tex parameter"})
+                return
+            try:
+                main_tex = resolve_main_tex(tex)
+                if main_tex.suffix.lower() != ".tex" or not main_tex.is_file():
+                    self._send_json(404, {"ok": False, "error": "Paper not found"})
+                    return
+            except Exception as exc:
+                self._send_json(404, {"ok": False, "error": str(exc)})
+                return
+            ctype = (self.headers.get("Content-Type") or "").strip().lower()
+            media_type = ctype.split(";", 1)[0].strip()
+            if media_type not in {"application/json", "application/octet-stream"}:
+                self._send_json(415, {"ok": False, "error": "Content-Type must be application/json or application/octet-stream"})
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except (TypeError, ValueError):
+                self._send_json(400, {"ok": False, "error": "Invalid Content-Length"})
+                return
+            if length <= 0:
+                self._send_json(400, {"ok": False, "error": "Invalid Content-Length"})
+                return
+            if length > MAX_HTML_GZ_BYTES:
+                self.close_connection = True
+                self._send_json(413, {"ok": False, "error": "Payload too large"})
+                return
+            try:
+                raw_body = self.rfile.read(length)
+                cenc = (self.headers.get("Content-Encoding") or "").lower()
+                is_gzipped = ("gzip" in cenc) or (len(raw_body) >= 2 and raw_body[:2] == b"\x1f\x8b")
+                saved = save_render_html_cache(
+                    DEFAULT_DATA_DIR,
+                    main_tex,
+                    render_key=key,
+                    ui_rev=ui_rev,
+                    raw_bytes=raw_body,
+                    is_gzipped=is_gzipped,
+                )
+                self._send_json(200, {"ok": True, "gzBytes": saved["gzBytes"]})
+            except ValueError as exc:
+                self._send_json(400, {"ok": False, "error": str(exc)})
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+            return
         if path != "/api/tool":
             self._send_json(404, {"ok": False, "error": "Not found"})
             return

@@ -29,6 +29,12 @@ CARD_URI = 'ui://latex-reader/review-v'+VERSION.replace('.','-')+'.html'
 HOST, PORT = '127.0.0.1', int(os.environ.get('LATEX_READER_DESKTOP_PORT','18765'))
 URL = f'http://{HOST}:{PORT}'
 LOCK = threading.RLock()
+_CONCURRENT_READONLY_TOOLS = frozenset({
+    'app_render_block_tex',
+    'app_get_tikz',
+    'app_get_figure',
+    'app_synctex_edit',
+})
 viewer.DEFAULT_DATA_DIR = DATA
 viewer.annotate_paper_diff = partial(diff.annotate_paper_diff,manual_git=True)
 viewer.revert_block_to_baseline = partial(diff.revert_block_to_baseline,manual_git=True)
@@ -283,7 +289,7 @@ def desktop_html():
     html = html.replace("toast('批注已保存');","toast(d.comment?.localPath ? '论文目录只读，批注已保存到本地工作区' : '批注已保存');")
     html = html.replace("const resp = await fetch('/api/tool', {", """try {
     const resp = await fetch('/api/tool', {
-      signal: AbortSignal.timeout(name==='app_check_mtime'?3500:15000),""")
+      signal: AbortSignal.timeout(name==='app_check_mtime'?3500:(name==='app_render_block_tex'||name==='app_get_tikz')?25000:15000),""")
     html = html.replace('return { structuredContent: await resp.json() };', '''
     const d=await resp.json();
     if(!d.ok && name.includes("comment")) toast(d.error||"批注操作失败");
@@ -341,9 +347,19 @@ class Handler(viewer.SidecarHandler):
             return self._send_json(200, {'ok':True, 'app':'ym-latex-reader-desktop','version':VERSION,'instance':instance_id()})
         if req.path in ['/', '/ui.html', '/index.html']:
             return self._send_bytes(200, 'text/html; charset=utf-8', desktop_html())
-        if req.path in {'/api/figure', '/api/tikz', '/api/pdf', '/api/events'}:
+        if req.path in {'/api/figure', '/api/tikz', '/api/pdf', '/api/events', '/api/render-cache'}:
             args = parse_qs(req.query)
             tex_arg = args.get('tex',[''])[0]
+            if req.path == '/api/render-cache':
+                tex_str = tex_arg.strip()
+                if (
+                    not tex_str
+                    or '\x00' in tex_str
+                    or tex_str.replace('\\', '/').startswith('//')
+                    or any(part == '..' for part in Path(tex_str).parts)
+                    or '..' in tex_str.replace('\\', '/').split('/')
+                ):
+                    return self._send_json(400, {'ok': False, 'error': 'Invalid tex parameter'})
             recent_keys = {os.path.normcase(str(Path(p).resolve())) for p in store.load_app_state(DATA).get('recent',[])}
             if tex_arg and os.path.normcase(str(Path(tex_arg).resolve())) not in recent_keys:
                 return self.send_error(403)
@@ -352,7 +368,31 @@ class Handler(viewer.SidecarHandler):
         super().do_GET()
 
     def do_POST(self):
-        if not self.allowed() or self.headers.get_content_type() != 'application/json':
+        if not self.allowed():
+            return self.send_error(403)
+        req_url = urlparse(self.path)
+        if req_url.path == '/api/render-cache':
+            qs = parse_qs(req_url.query)
+            tex_arg = (qs.get('tex') or [''])[0].strip()
+            if (
+                not tex_arg
+                or '\x00' in tex_arg
+                or tex_arg.replace('\\', '/').startswith('//')
+                or any(part == '..' for part in Path(tex_arg).parts)
+                or '..' in tex_arg.replace('\\', '/').split('/')
+            ):
+                return self._send_json(400, {'ok': False, 'error': 'Invalid tex parameter'})
+            recent_keys = {os.path.normcase(str(Path(p).resolve())) for p in store.load_app_state(DATA).get('recent',[])}
+            try:
+                main = paper(tex_arg)
+            except (FileNotFoundError, ValueError):
+                if os.path.normcase(str(Path(tex_arg).resolve())) not in recent_keys:
+                    return self.send_error(403)
+                return self._send_json(404, {'ok': False, 'error': 'Paper not found'})
+            if os.path.normcase(str(main.resolve())) not in recent_keys:
+                return self.send_error(403)
+            return viewer.SidecarHandler.do_POST(self)
+        if self.headers.get_content_type() != 'application/json':
             return self.send_error(403)
         if self.path != '/api/tool':
             return self.send_error(404)
@@ -361,13 +401,47 @@ class Handler(viewer.SidecarHandler):
             if not 0 < size <= 2**20:
                 return self.send_error(413)
             req = json.loads(self.rfile.read(size))
-            name, args = req['name'], req.get('arguments',{})
+            if not isinstance(req, dict) or 'name' not in req:
+                return self._send_json(400, {'ok': False, 'error': 'Invalid tool request'})
+            name = req['name']
+            raw_args = req.get('arguments')
+            args = dict(raw_args) if isinstance(raw_args, dict) else {}
             # An existing edit can be reviewed even while the full parser is busy.
             if name == 'app_review_preview':
                 main = paper()
                 return self._send_json(200,dict(ok=True,texPath=str(main),review=sidebar_review(main)))
             if name in ('app_check_update', 'app_open_release'):
                 return self._send_json(200, viewer._dispatch_tool(name, args))
+            if name == 'app_render_block_tex':
+                raw_tex_arg = args.get('tex_path')
+                if raw_tex_arg is None or (isinstance(raw_tex_arg, str) and not raw_tex_arg.strip()):
+                    raw_tex_arg = args.get('tex')
+                if raw_tex_arg is not None and not isinstance(raw_tex_arg, str):
+                    return self._send_json(200, {'ok': False, 'error': 'Invalid tex_path'})
+                if isinstance(raw_tex_arg, str) and raw_tex_arg.strip():
+                    raw_str = raw_tex_arg.strip()
+                    if (
+                        '\x00' in raw_str
+                        or any(part == '..' for part in Path(raw_str).parts)
+                        or '..' in raw_str.replace('\\', '/').split('/')
+                    ):
+                        return self._send_json(200, {'ok': False, 'error': 'Invalid tex_path: path traversal is not allowed'})
+            if name in _CONCURRENT_READONLY_TOOLS:
+                if not LOCK.acquire(timeout=2):
+                    return self._send_json(503, dict(ok=False, error='正在处理另一项请求，请稍后刷新。'))
+                try:
+                    raw_target = args.get('tex_path') or args.get('tex')
+                    main = paper(raw_target)
+                    recent_keys = {os.path.normcase(str(Path(p).resolve())) for p in store.load_app_state(DATA).get('recent', [])}
+                    if os.path.normcase(str(main.resolve())) not in recent_keys:
+                        return self.send_error(403)
+                    call_args = dict(args)
+                    call_args.pop('tex', None)
+                    call_args['tex_path'] = str(main)
+                finally:
+                    LOCK.release()
+                data = viewer._dispatch_tool(name, call_args)
+                return self._send_json(200, data)
             if not LOCK.acquire(timeout=2):
                 return self._send_json(503,dict(ok=False,error='正在处理另一项请求，请稍后刷新。'))
             try:

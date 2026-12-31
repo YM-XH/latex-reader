@@ -123,33 +123,64 @@
       background: color-mix(in srgb, var(--lr-accent) 14%, transparent);
       color: var(--lr-accent); font-weight: 600;
     }
+    .toc-item.lvl-0 {
+      font-weight: 700;
+      font-size: 12.5px;
+      padding: 7px 6px 6px;
+      margin-top: 6px;
+      letter-spacing: 0.02em;
+      border-top: 1px solid color-mix(in srgb, var(--lr-border) 85%, transparent);
+    }
+    .toc-item.lvl-0:first-child { margin-top: 0; border-top: none; }
+    .toc-item.lvl-0.current { color: var(--lr-accent); }
     .toc-item.lvl-2 { padding-left: 16px; color: var(--lr-text-2); }
     .toc-item.lvl-3 { padding-left: 26px; color: var(--lr-text-2); font-size: 11px; }
-    .toc-item.lvl-2.current, .toc-item.lvl-3.current { color: var(--lr-accent); }
+    .toc-item.lvl-4, .toc-item.lvl-5, .toc-item.lvl-6 { padding-left: 34px; color: var(--lr-text-2); font-size: 11px; }
+    .toc-item.lvl-2.current, .toc-item.lvl-3.current,
+    .toc-item.lvl-4.current, .toc-item.lvl-5.current, .toc-item.lvl-6.current { color: var(--lr-accent); }
     .toc-item .katex { font-size: 0.96em; }
     .toc-item.has-chg,
+    .toc-item.lvl-0.has-chg,
     .toc-item.lvl-2.has-chg,
-    .toc-item.lvl-3.has-chg {
+    .toc-item.lvl-3.has-chg,
+    .toc-item.lvl-4.has-chg,
+    .toc-item.lvl-5.has-chg,
+    .toc-item.lvl-6.has-chg {
       color: var(--lr-changed-text);
       font-weight: 500;
     }
+    .toc-item.lvl-0.has-chg { font-weight: 700; }
     .toc-item.current.has-chg,
+    .toc-item.lvl-0.current.has-chg,
     .toc-item.lvl-2.current.has-chg,
-    .toc-item.lvl-3.current.has-chg {
+    .toc-item.lvl-3.current.has-chg,
+    .toc-item.lvl-4.current.has-chg,
+    .toc-item.lvl-5.current.has-chg,
+    .toc-item.lvl-6.current.has-chg {
       color: var(--lr-changed-text);
       background: color-mix(in srgb, var(--lr-changed-text) 16%, transparent);
       font-weight: 600;
     }
+    .toc-item.lvl-0.current.has-chg { font-weight: 700; }
     .toc-list.diff-off .toc-item.has-chg { color: var(--lr-text); font-weight: 400; }
+    .toc-list.diff-off .toc-item.lvl-0.has-chg { color: var(--lr-text); font-weight: 700; }
     .toc-list.diff-off .toc-item.lvl-2.has-chg,
-    .toc-list.diff-off .toc-item.lvl-3.has-chg { color: var(--lr-text-2); font-weight: 400; }
+    .toc-list.diff-off .toc-item.lvl-3.has-chg,
+    .toc-list.diff-off .toc-item.lvl-4.has-chg,
+    .toc-list.diff-off .toc-item.lvl-5.has-chg,
+    .toc-list.diff-off .toc-item.lvl-6.has-chg { color: var(--lr-text-2); font-weight: 400; }
     .toc-list.diff-off .toc-item.current.has-chg,
+    .toc-list.diff-off .toc-item.lvl-0.current.has-chg,
     .toc-list.diff-off .toc-item.lvl-2.current.has-chg,
-    .toc-list.diff-off .toc-item.lvl-3.current.has-chg {
+    .toc-list.diff-off .toc-item.lvl-3.current.has-chg,
+    .toc-list.diff-off .toc-item.lvl-4.current.has-chg,
+    .toc-list.diff-off .toc-item.lvl-5.current.has-chg,
+    .toc-list.diff-off .toc-item.lvl-6.current.has-chg {
       color: var(--lr-accent);
       background: color-mix(in srgb, var(--lr-accent) 14%, transparent);
       font-weight: 600;
     }
+    .toc-list.diff-off .toc-item.lvl-0.current.has-chg { font-weight: 700; }
 
     .pane-resizer {
       width: 6px; flex-shrink: 0; cursor: col-resize; position: relative;
@@ -191,10 +222,13 @@
       contain-intrinsic-size: auto 96px;
     }
     .blk-heading { margin-top: 18px; content-visibility: visible; contain-intrinsic-size: auto 44px; scroll-margin-top: 16px; }
+    .blk-heading.blk-part { margin-top: 26px; margin-bottom: 12px; }
+    .blk-heading.blk-subpara { margin-top: 10px; }
     .blk-math { contain-intrinsic-size: auto 64px; }
     .blk-figure { contain-intrinsic-size: auto 360px; }
     .blk-table { contain-intrinsic-size: auto 240px; }
     .blk-theorem { contain-intrinsic-size: auto 180px; }
+    .blk-quote { contain-intrinsic-size: auto 90px; }
     .blk-bib { contain-intrinsic-size: auto 900px; scroll-margin-top: 16px; }
     .blk:hover { background: color-mix(in srgb, var(--lr-bg-2) 75%, transparent); }
     .blk.is-changed {
@@ -419,9 +453,33 @@
     .paper-sheet.paper-mode .theorem-card.proof .theorem-title {
       font-style: italic; font-weight: 600;
     }
-    .paper-sheet.paper-mode .theorem-card.proof::after {
+    .paper-sheet.paper-mode .theorem-card.proof::after,
+    .paper-sheet.paper-mode .theorem-card.has-qed::after {
       content: "\25A1"; display: block; text-align: right; font-style: normal;
       color: var(--lr-text-2); font-size: 0.92em; line-height: 1; margin-top: 2px;
+    }
+    .paper-sheet.paper-mode .part-banner {
+      background: transparent;
+      border-radius: 0;
+      border-top: 3px double color-mix(in srgb, var(--lr-text) 38%, transparent);
+      border-bottom: 3px double color-mix(in srgb, var(--lr-text) 38%, transparent);
+      padding: 18px 24px;
+      margin: 12px 0 8px;
+      font-family: "KaTeX_Main", "Times New Roman", "Songti SC", "SimSun", "NSimSun", "STSong", Georgia, serif;
+    }
+    .paper-sheet.paper-mode .blk-heading h5,
+    .paper-sheet.paper-mode .para-heading-5 {
+      font-size: 1em; font-weight: 700; margin-top: 2px; color: var(--lr-text);
+    }
+    .paper-sheet.paper-mode .para-heading-6 {
+      font-size: 0.96em; font-weight: 600; font-style: italic;
+      padding-left: 1.4em; color: var(--lr-text);
+    }
+    .paper-sheet.paper-mode .quote-card {
+      margin: 10px 24px; padding: 4px 14px;
+      background: transparent;
+      border-left: 2.5px solid color-mix(in srgb, var(--lr-text-2) 45%, transparent);
+      border-radius: 0; font-size: 0.96em;
     }
     .paper-sheet.paper-mode .abstract-card {
       border: none; background: transparent; max-width: 90%; margin: 8px auto 14px;
@@ -481,6 +539,7 @@
     }
     .paper-sheet.two-col .paper-header,
     .paper-sheet.two-col .paper-title,
+    .paper-sheet.two-col .blk-part,
     .paper-sheet.two-col .blk-figure,
     .paper-sheet.two-col .blk-table,
     .paper-sheet.two-col .blk-tikz {
@@ -552,6 +611,110 @@
     .blk-heading h2 { font-size: 1.18em; margin: 0; }
     .blk-heading h3 { font-size: 1.05em; margin: 0; }
     .blk-heading h4 { font-size: 1em; margin: 0; color: var(--lr-text-2); }
+    .blk-heading h5, .para-heading {
+      font-size: 0.96em; font-weight: 700; margin: 4px 0 0; color: var(--lr-text); line-height: 1.45;
+    }
+    .para-heading-6 {
+      font-size: 0.93em; font-weight: 600; font-style: italic;
+      padding-left: 1em; color: var(--lr-text-2);
+    }
+    .part-banner {
+      text-align: center; padding: 14px 18px; margin: 6px 0;
+      border-top: 1px solid var(--lr-border); border-bottom: 1px solid var(--lr-border);
+      background: color-mix(in srgb, var(--lr-bg-3) 45%, transparent);
+      border-radius: 4px;
+    }
+    .part-banner .part-num {
+      display: block; font-size: 0.78em; font-weight: 600;
+      letter-spacing: 0.14em; text-transform: uppercase;
+      color: var(--lr-text-2); margin-bottom: 4px;
+    }
+    .part-banner .part-title {
+      display: block; font-size: 1.48em; font-weight: 700;
+      line-height: 1.32; letter-spacing: 0.04em;
+    }
+    .quote-card {
+      margin: 8px 0; padding: 8px 14px;
+      border-left: 3px solid color-mix(in srgb, var(--lr-text-2) 55%, var(--lr-border));
+      background: color-mix(in srgb, var(--lr-bg-3) 55%, transparent);
+      border-radius: 0 5px 5px 0; color: var(--lr-text);
+    }
+    .quote-card > p:first-child { margin-top: 0; }
+    .quote-card > p:last-child { margin-bottom: 0; }
+    .lr-list { margin: 4px 0; padding-left: 1.8em; }
+    .lr-list.all-custom-markers { padding-left: 1.2em; }
+    .lr-list li { margin: 2px 0; }
+    .lr-list .lr-list { margin: 3px 0 2px; }
+    .lr-list > li.custom-marker { list-style: none; }
+    .lr-list > li.custom-marker::marker { content: ""; }
+    .lr-list > li.custom-marker::before { content: none !important; }
+    .li-marker { font-weight: 600; margin-right: 0.35em; }
+    .lr-list.list-style-none { list-style: none; padding-left: 1.2em; }
+    .lr-list.list-style-paren-arabic,
+    .lr-list.list-style-paren-roman,
+    .lr-list.list-style-paren-alpha,
+    .lr-list.list-style-arabic-paren {
+      list-style: none;
+      padding-left: 2.2em;
+      counter-reset: lr-li var(--lr-list-start, 0);
+    }
+    .lr-list.list-style-paren-arabic > li:not(.custom-marker),
+    .lr-list.list-style-paren-roman > li:not(.custom-marker),
+    .lr-list.list-style-paren-alpha > li:not(.custom-marker),
+    .lr-list.list-style-arabic-paren > li:not(.custom-marker) {
+      counter-increment: lr-li;
+      position: relative;
+    }
+    .lr-list.list-style-paren-arabic > li:not(.custom-marker)::before,
+    .lr-list.list-style-paren-roman > li:not(.custom-marker)::before,
+    .lr-list.list-style-paren-alpha > li:not(.custom-marker)::before,
+    .lr-list.list-style-arabic-paren > li:not(.custom-marker)::before {
+      position: absolute; left: -2.2em; width: 1.9em; text-align: right;
+      color: var(--lr-text-2); font-variant-numeric: tabular-nums;
+    }
+    .lr-list.list-style-paren-arabic > li:not(.custom-marker)::before { content: "(" counter(lr-li, decimal) ")"; }
+    .lr-list.list-style-paren-roman > li:not(.custom-marker)::before { content: "(" counter(lr-li, lower-roman) ")"; }
+    .lr-list.list-style-paren-alpha > li:not(.custom-marker)::before { content: "(" counter(lr-li, lower-alpha) ")"; }
+    .lr-list.list-style-arabic-paren > li:not(.custom-marker)::before { content: counter(lr-li, decimal) ")"; }
+    mark.lr-hl {
+      background: rgba(250, 204, 21, 0.28); color: inherit;
+      padding: 0 2px; border-radius: 2px;
+    }
+    :root[data-theme='light'] mark.lr-hl {
+      background: rgba(254, 240, 138, 0.85);
+    }
+    .tex-fallback-box {
+      margin: 6px 0; padding: 10px 12px;
+      border: 1px solid var(--lr-border); border-radius: 6px;
+      background: var(--lr-bg-2); text-align: center;
+    }
+    .tex-fallback-box img {
+      max-width: 100%; height: auto; border-radius: 4px; background: #ffffff;
+      border: 1px solid color-mix(in srgb, var(--lr-border) 80%, transparent); padding: 6px;
+    }
+    .tex-fallback-meta {
+      margin-top: 6px; display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; font-size: 11.5px; color: var(--lr-text-2);
+    }
+    .tex-fallback-box.is-loading {
+      font-size: 12px; color: var(--lr-text-2); border-style: dashed;
+      display: flex; align-items: center; justify-content: center; gap: 10px;
+    }
+    .tex-fallback-box.is-error {
+      border: 1px dashed color-mix(in srgb, var(--lr-danger) 45%, var(--lr-border));
+      background: color-mix(in srgb, var(--lr-danger) 8%, var(--lr-bg));
+      color: var(--lr-danger); font-size: 12px; text-align: left;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .tex-fallback-err { word-break: break-word; flex: 1 1 200px; }
+    .tex-fallback-actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .katex-fallback-hint {
+      margin-top: 6px; padding: 5px 9px; border-radius: 5px;
+      border: 1px dashed color-mix(in srgb, var(--lr-accent) 45%, var(--lr-border));
+      background: color-mix(in srgb, var(--lr-accent) 7%, var(--lr-bg-2));
+      font-size: 11.5px; color: var(--lr-text-2);
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    }
 
     .math-row {
       display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -1071,7 +1234,7 @@ function initMcpAppBridge() {
   if (mcpReadyPromise) return mcpReadyPromise;
   mcpReadyPromise = (async () => {
     const { App } = window.__McpExtApps;
-    const app = new App({ name: 'LaTeX Reader', version: window.__LATEX_READER_VERSION__ || '1.5.0' }, {});
+    const app = new App({ name: 'LaTeX Reader', version: window.__LATEX_READER_VERSION__ || '1.6.0' }, {});
     app.ontoolinput = (params) => {
       const args = params && params.arguments;
       const tp = args && (args.tex_path || args.texPath);
@@ -1239,10 +1402,256 @@ const state = {
   diffRev: null,
   pdfMtimeNs: 0,
   diffMode: null,
+  renderKey: '',
+  uiRev: '',
   jumpStack: [],
   currentTocId: null,
   blockSigMap: new Map(),
+  texRenderedBlocks: new Map(),
 };
+
+const TEX_RENDER_CACHE_MAX = 40;
+let texRenderSeq = 0;
+
+const RENDERED_PAPER_CACHE_MAX = 4;
+const RENDER_CACHE_MCP_MAX_GZ_BYTES = 3_400_000;
+const RENDER_CACHE_HTTP_MAX_RAW_BYTES = 16 * 1024 * 1024;
+const renderedPaperCache = new Map();
+let lastUploadedCacheKey = '';
+let inFlightUploadCacheKey = '';
+let pendingCacheUploadTimer = null;
+let pureBaseRenderDepth = 0;
+
+function makeRenderCacheKey(texPath, renderKey, uiRev) {
+  if (!texPath || !renderKey || !uiRev) return '';
+  return `${texPath}::${renderKey}::${uiRev}`;
+}
+
+function getRenderedPaperCache(cacheKey) {
+  if (!cacheKey || !renderedPaperCache.has(cacheKey)) return null;
+  const entry = renderedPaperCache.get(cacheKey);
+  renderedPaperCache.delete(cacheKey);
+  renderedPaperCache.set(cacheKey, entry);
+  return entry;
+}
+
+function setRenderedPaperCache(cacheKey, entry) {
+  if (!cacheKey || !entry) return;
+  if (renderedPaperCache.has(cacheKey)) renderedPaperCache.delete(cacheKey);
+  while (renderedPaperCache.size >= RENDERED_PAPER_CACHE_MAX) {
+    const oldest = renderedPaperCache.keys().next().value;
+    if (oldest === undefined) break;
+    renderedPaperCache.delete(oldest);
+  }
+  renderedPaperCache.set(cacheKey, entry);
+}
+
+function isValidRenderCachePayload(cached, expectedRenderKey, expectedUiRev) {
+  return Boolean(
+    cached
+    && typeof cached === 'object'
+    && expectedRenderKey
+    && expectedUiRev
+    && cached.renderKey === expectedRenderKey
+    && cached.uiRev === expectedUiRev
+    && typeof cached.headerHtml === 'string'
+    && typeof cached.blocksHtml === 'string'
+    && typeof cached.tocHtml === 'string',
+  );
+}
+
+function uint8ToBase64(u8) {
+  const bytes = u8 instanceof Uint8Array ? u8 : new Uint8Array(u8 || 0);
+  const chunkSize = 0x8000;
+  const parts = [];
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const sub = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
+    let chunk = '';
+    for (let j = 0; j < sub.length; j++) chunk += String.fromCharCode(sub[j]);
+    parts.push(chunk);
+  }
+  return btoa(parts.join(''));
+}
+
+function base64ToUint8(b64) {
+  const bin = atob(String(b64 || ''));
+  const len = bin.length;
+  const out = new Uint8Array(len);
+  for (let i = 0; i < len; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function gzipUtf8String(str) {
+  if (typeof CompressionStream !== 'function' || typeof Blob !== 'function' || typeof Response !== 'function') {
+    return null;
+  }
+  try {
+    const stream = new Blob([String(str)]).stream().pipeThrough(new CompressionStream('gzip'));
+    const ab = await new Response(stream).arrayBuffer();
+    return new Uint8Array(ab);
+  } catch {
+    return null;
+  }
+}
+
+async function gzipJsonBytes(obj) {
+  try {
+    return await gzipUtf8String(JSON.stringify(obj));
+  } catch {
+    return null;
+  }
+}
+
+async function gunzipBytesToJson(u8) {
+  if (typeof DecompressionStream !== 'function' || typeof Blob !== 'function' || typeof Response !== 'function') {
+    return null;
+  }
+  try {
+    const bytes = u8 instanceof Uint8Array ? u8 : new Uint8Array(u8);
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+    const text = await new Response(stream).text();
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+async function gunzipBase64ToJson(b64) {
+  try {
+    return await gunzipBytesToJson(base64ToUint8(b64));
+  } catch {
+    return null;
+  }
+}
+
+async function fetchServerRenderCache(texPath, renderKey, uiRev) {
+  if (!texPath || !renderKey || !uiRev) return null;
+  if (IS_MCP_APP) {
+    try {
+      const res = await callTool('app_get_render_cache', {
+        tex_path: texPath,
+        render_key: renderKey,
+        ui_rev: uiRev,
+      });
+      const d = res && res.structuredContent;
+      if (!d || !d.ok || d.miss || !d.data) return null;
+      let payload = null;
+      if (d.encoding === 'gzip+base64') {
+        payload = await gunzipBase64ToJson(d.data);
+      } else if (typeof d.data === 'string') {
+        try { payload = JSON.parse(d.data); } catch { payload = null; }
+      } else if (typeof d.data === 'object') {
+        payload = d.data;
+      }
+      return isValidRenderCachePayload(payload, renderKey, uiRev) ? payload : null;
+    } catch {
+      return null;
+    }
+  }
+  try {
+    const url = `/api/render-cache?tex=${encodeURIComponent(texPath)}&key=${encodeURIComponent(renderKey)}&uiRev=${encodeURIComponent(uiRev)}`;
+    const opts = (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function')
+      ? { signal: AbortSignal.timeout(8000) }
+      : {};
+    const resp = await fetch(url, opts);
+    if (!resp || !resp.ok) return null;
+    const payload = await resp.json();
+    return isValidRenderCachePayload(payload, renderKey, uiRev) ? payload : null;
+  } catch {
+    return null;
+  }
+}
+
+function cancelPendingCacheUpload() {
+  if (pendingCacheUploadTimer !== null) {
+    clearTimeout(pendingCacheUploadTimer);
+    pendingCacheUploadTimer = null;
+  }
+}
+
+function scheduleSaveRenderCache(texPath, renderKey, uiRev, payload) {
+  const cacheKey = makeRenderCacheKey(texPath, renderKey, uiRev);
+  if (!cacheKey || !payload || cacheKey === lastUploadedCacheKey || cacheKey === inFlightUploadCacheKey) {
+    return;
+  }
+  cancelPendingCacheUpload();
+  pendingCacheUploadTimer = setTimeout(async () => {
+    pendingCacheUploadTimer = null;
+    if (!state.paper || state.paper.texPath !== texPath || state.renderKey !== renderKey) return;
+    if (cacheKey === lastUploadedCacheKey || cacheKey === inFlightUploadCacheKey) return;
+    inFlightUploadCacheKey = cacheKey;
+    try {
+      const jsonStr = JSON.stringify(payload);
+      if (IS_MCP_APP) {
+        const gzBytes = await gzipUtf8String(jsonStr);
+        if (!state.paper || state.paper.texPath !== texPath || state.renderKey !== renderKey) return;
+        if (!gzBytes) return;
+        if (gzBytes.length > RENDER_CACHE_MCP_MAX_GZ_BYTES) {
+          lastUploadedCacheKey = cacheKey;
+          return;
+        }
+        const b64 = uint8ToBase64(gzBytes);
+        if (!state.paper || state.paper.texPath !== texPath || state.renderKey !== renderKey) return;
+        const res = await callTool('app_save_render_cache', {
+          tex_path: texPath,
+          render_key: renderKey,
+          ui_rev: uiRev,
+          encoding: 'gzip+base64',
+          data: b64,
+        });
+        const d = res && res.structuredContent;
+        if (d && d.ok) lastUploadedCacheKey = cacheKey;
+        return;
+      }
+
+      const url = `/api/render-cache?tex=${encodeURIComponent(texPath)}&key=${encodeURIComponent(renderKey)}&uiRev=${encodeURIComponent(uiRev)}`;
+      const gzBytes = await gzipUtf8String(jsonStr);
+      if (!state.paper || state.paper.texPath !== texPath || state.renderKey !== renderKey) return;
+      let resp = null;
+      if (gzBytes) {
+        resp = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/octet-stream',
+            'Content-Encoding': 'gzip',
+          },
+          body: gzBytes,
+        });
+      } else {
+        const rawBytes = typeof TextEncoder === 'function'
+          ? new TextEncoder().encode(jsonStr).byteLength
+          : jsonStr.length * 2;
+        if (rawBytes > RENDER_CACHE_HTTP_MAX_RAW_BYTES) {
+          lastUploadedCacheKey = cacheKey;
+          return;
+        }
+        resp = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: jsonStr,
+        });
+      }
+      if (resp && resp.ok) lastUploadedCacheKey = cacheKey;
+      if (resp) {
+        try { await resp.text(); } catch {}
+      }
+    } catch {
+      // Cache persistence is strictly an optimization; swallow errors silently.
+    } finally {
+      if (inFlightUploadCacheKey === cacheKey) inFlightUploadCacheKey = '';
+    }
+  }, 150);
+}
+
+function setTexRenderedBlock(bid, entry) {
+  if (state.texRenderedBlocks.has(bid)) state.texRenderedBlocks.delete(bid);
+  while (state.texRenderedBlocks.size >= TEX_RENDER_CACHE_MAX) {
+    const oldest = state.texRenderedBlocks.keys().next().value;
+    if (oldest === undefined) break;
+    state.texRenderedBlocks.delete(oldest);
+  }
+  state.texRenderedBlocks.set(bid, entry);
+}
 
 let lastResizeAt = 0;
 let mtimeChecking = false;
@@ -1529,9 +1938,13 @@ function renderKatex(tex, displayMode) {
       output: 'html',
       macros: { ...macros },
       throwOnError: false,
+      errorColor: '#cc0001',
       strict: false,
       trust: false,
     });
+    if (!html.includes('class="katex-error"') && html.includes('#cc0001') && !resolvedTex.includes('#cc0001')) {
+      html = html.replace(/^<span\s/, '<span data-katex-error="1" ');
+    }
   } catch {
     html = `<code>${escapeHtml(resolvedTex)}</code>`;
   }
@@ -1545,7 +1958,7 @@ function figureRevFor(rel) {
   return revs[rel] || '';
 }
 
-function figureUrl(rel, retryTok = 0) {
+function figureUrl(rel, retryTok = 0, ignoreBust = false) {
   if (!state.paper) return '';
   if (IS_MCP_APP) {
     const key = `fig:${state.paper.texPath}:${rel}:${figureRevFor(rel)}:${state.figBust}`;
@@ -1554,7 +1967,8 @@ function figureUrl(rel, retryTok = 0) {
   const rev = figureRevFor(rel);
   const vPart = rev ? `&v=${encodeURIComponent(rev)}` : '';
   const rPart = retryTok ? `&r=${encodeURIComponent(String(retryTok))}` : '';
-  return `/api/figure?tex=${encodeURIComponent(state.paper.texPath)}&rel=${encodeURIComponent(rel)}&w=1000${vPart}&b=${state.figBust}${rPart}`;
+  const bust = ignoreBust ? 0 : state.figBust;
+  return `/api/figure?tex=${encodeURIComponent(state.paper.texPath)}&rel=${encodeURIComponent(rel)}&w=1000${vPart}&b=${bust}${rPart}`;
 }
 
 function tikzUrl(hash, retryTok = 0) {
@@ -1821,6 +2235,11 @@ function replaceBalancedCmd(str, cmdName, fn) {
     re.lastIndex = pos;
     const m = re.exec(str);
     if (!m) { out += str.slice(pos); break; }
+    if (!isUnescapedAt(str, m.index)) {
+      out += str.slice(pos, m.index + 1);
+      pos = m.index + 1;
+      continue;
+    }
     out += str.slice(pos, m.index);
     const openIdx = m.index + m[0].length - 1;
     const closeIdx = findBalancedBraceEnd(str, openIdx);
@@ -1844,6 +2263,11 @@ function replaceBalancedMultiArgCmd(str, cmdName, argCount, fn) {
     re.lastIndex = pos;
     const m = re.exec(str);
     if (!m) { out += str.slice(pos); break; }
+    if (!isUnescapedAt(str, m.index)) {
+      out += str.slice(pos, m.index + 1);
+      pos = m.index + 1;
+      continue;
+    }
     out += str.slice(pos, m.index);
     let cur = m.index + m[0].length - 1;
     const args = [];
@@ -2102,24 +2526,391 @@ function applyDiffHighlightSpans(str) {
   return out;
 }
 
+function findVerbEnd(str, startIdx) {
+  if (str.slice(startIdx, startIdx + 5) !== '\\verb' || !isUnescapedAt(str, startIdx)) return null;
+  let pos = startIdx + 5;
+  if (pos < str.length && str[pos] === '*') pos++;
+  if (pos >= str.length) return null;
+  const delim = str[pos];
+  if (!delim || /[A-Za-z\s]/.test(delim)) return null;
+  let end = pos + 1;
+  while (end < str.length && str[end] !== delim && str[end] !== '\n' && str[end] !== '\r') end++;
+  if (end >= str.length || str[end] !== delim) return null;
+  return { contentStart: pos + 1, contentEnd: end, afterEnd: end + 1 };
+}
+
+function extractVerbTokens(rawSeg) {
+  const verbTokens = [];
+  if (!rawSeg || !rawSeg.includes('\\verb')) return { text: rawSeg, verbTokens };
+  let out = '';
+  let i = 0;
+  const n = rawSeg.length;
+  while (i < n) {
+    if (rawSeg[i] === '\\' && rawSeg[i + 1] === 'v') {
+      const v = findVerbEnd(rawSeg, i);
+      if (v) {
+        const rawBody = rawSeg.slice(v.contentStart, v.contentEnd);
+        let hasLeadingClose = false;
+        let openChg = false;
+        let sawAny = false;
+        for (let k = 0; k < rawBody.length; k++) {
+          const ch = rawBody[k];
+          if (ch === '\uE002') {
+            sawAny = true;
+            openChg = true;
+          } else if (ch === '\uE003') {
+            sawAny = true;
+            if (!openChg) hasLeadingClose = true;
+            openChg = false;
+          }
+        }
+        const cleanBody = stripDiffMarkers(rawBody);
+        const codeHtml = `<code>${escapeHtml(cleanBody)}</code>`;
+        const wrappedHtml = (sawAny && !hasLeadingClose && !openChg)
+          ? `<span class="lr-chg">${codeHtml}</span>`
+          : codeHtml;
+        const idx = verbTokens.length;
+        verbTokens.push({ html: wrappedHtml, plain: cleanBody });
+        out += `\uE006V${idx}\uE007`;
+        if (hasLeadingClose) out += '\uE003';
+        if (openChg) out += '\uE002';
+        i = v.afterEnd;
+        continue;
+      }
+    }
+    out += rawSeg[i++];
+  }
+  return { text: out, verbTokens };
+}
+
+function sanitizeUnknownLatexInHtml(str) {
+  if (!str || (!str.includes('\\') && !str.includes('{'))) return str;
+  const runPass = (input, stripZeroArg) => {
+    let out = '';
+    let i = 0;
+    const n = input.length;
+    let codeDepth = 0;
+    while (i < n) {
+      if (input[i] === '<') {
+        const gt = input.indexOf('>', i + 1);
+        if (gt !== -1) {
+          const tag = input.slice(i, gt + 1);
+          if (/^<code(?:\s|>)/i.test(tag)) codeDepth++;
+          else if (/^<\/code\s*>/i.test(tag) && codeDepth > 0) codeDepth--;
+          out += tag;
+          i = gt + 1;
+          continue;
+        }
+      }
+      if (codeDepth > 0) {
+        out += input[i++];
+        continue;
+      }
+      if (input[i] === '\uE000' || input[i] === '\uE004' || input[i] === '\uE006') {
+        const endChar = input[i] === '\uE000' ? '\uE001' : (input[i] === '\uE004' ? '\uE005' : '\uE007');
+        const endIdx = input.indexOf(endChar, i + 1);
+        if (endIdx !== -1) {
+          out += input.slice(i, endIdx + 1);
+          i = endIdx + 1;
+          continue;
+        }
+      }
+      if (input[i] === '\\' && isUnescapedAt(input, i)) {
+        let j = i + 1;
+        while (j < n && /[A-Za-z]/.test(input[j])) j++;
+        if (j > i + 1) {
+          const cmd = input.slice(i + 1, j);
+          if (cmd === 'begin' || cmd === 'end' || cmd === 'textbackslash') {
+            out += input.slice(i, j);
+            i = j;
+            continue;
+          }
+          let cur = j;
+          if (cur < n && input[cur] === '*') cur++;
+          // Only strip [opt] when immediately attached to \unknowncmd with ZERO whitespace,
+          // so \mysteryflag [1] citation and \mysteryflag [1] {braced} both preserve [1] intact.
+          let scan = cur;
+          while (scan < n && input[scan] === '[') {
+            let bd = 0;
+            let k = scan;
+            for (; k < n; k++) {
+              if (input[k] === '\\') { k++; continue; }
+              if (input[k] === '[') bd++;
+              else if (input[k] === ']') {
+                bd--;
+                if (bd === 0) break;
+              }
+            }
+            if (bd === 0 && k < n) {
+              scan = k + 1;
+              continue;
+            }
+            break;
+          }
+          let wsBrace = scan;
+          while (wsBrace < n && (input[wsBrace] === ' ' || input[wsBrace] === '\t')) wsBrace++;
+          if (wsBrace < n && input[wsBrace] === '{') {
+            const closeIdx = findBalancedBraceEnd(input, wsBrace);
+            if (closeIdx !== -1) {
+              out += input.slice(wsBrace + 1, closeIdx);
+              i = closeIdx + 1;
+              continue;
+            }
+          }
+          if (stripZeroArg) {
+            let endPos = scan;
+            if (endPos < n && input[endPos] === ' ') endPos++;
+            i = endPos;
+            continue;
+          }
+        }
+      }
+      out += input[i++];
+    }
+    return out;
+  };
+
+  const findHtmlSafeBraceEnd = (input, openIdx) => {
+    let depth = 0;
+    for (let k = openIdx; k < input.length; k++) {
+      const ch = input[k];
+      if (ch === '\\') { k++; continue; }
+      if (ch === '<') {
+        const gt = input.indexOf('>', k + 1);
+        if (gt !== -1) { k = gt; continue; }
+      }
+      if (ch === '\uE000' || ch === '\uE004' || ch === '\uE006') {
+        const endChar = ch === '\uE000' ? '\uE001' : (ch === '\uE004' ? '\uE005' : '\uE007');
+        const endIdx = input.indexOf(endChar, k + 1);
+        if (endIdx !== -1) { k = endIdx; continue; }
+      }
+      if (ch === '{') depth++;
+      else if (ch === '}') {
+        depth--;
+        if (depth === 0) return k;
+      }
+    }
+    return -1;
+  };
+
+  const unwrapStandaloneBraces = (input) => {
+    if (!input || !input.includes('{')) return input;
+    let out = '';
+    let i = 0;
+    const n = input.length;
+    let codeDepth = 0;
+    while (i < n) {
+      if (input[i] === '<') {
+        const gt = input.indexOf('>', i + 1);
+        if (gt !== -1) {
+          const tag = input.slice(i, gt + 1);
+          if (/^<code(?:\s|>)/i.test(tag)) codeDepth++;
+          else if (/^<\/code\s*>/i.test(tag) && codeDepth > 0) codeDepth--;
+          out += tag;
+          i = gt + 1;
+          continue;
+        }
+      }
+      if (codeDepth > 0) {
+        out += input[i++];
+        continue;
+      }
+      if (input[i] === '\uE000' || input[i] === '\uE004' || input[i] === '\uE006') {
+        const endChar = input[i] === '\uE000' ? '\uE001' : (input[i] === '\uE004' ? '\uE005' : '\uE007');
+        const endIdx = input.indexOf(endChar, i + 1);
+        if (endIdx !== -1) {
+          out += input.slice(i, endIdx + 1);
+          i = endIdx + 1;
+          continue;
+        }
+      }
+      if (input[i] === '\\' && isUnescapedAt(input, i)) {
+        if (input.startsWith('\\textbackslash', i) && !/[A-Za-z]/.test(input[i + 14] || '')) {
+          let endPos = i + 14;
+          if (input.slice(endPos, endPos + 2) === '{}') endPos += 2;
+          out += input.slice(i, endPos);
+          i = endPos;
+          continue;
+        }
+        if ((input.startsWith('\\begin', i) && !/[A-Za-z]/.test(input[i + 6] || ''))
+          || (input.startsWith('\\end', i) && !/[A-Za-z]/.test(input[i + 4] || ''))) {
+          const cmdLen = input.startsWith('\\begin', i) ? 6 : 4;
+          let endPos = i + cmdLen;
+          while (endPos < n && (input[endPos] === ' ' || input[endPos] === '\t')) endPos++;
+          if (endPos < n && input[endPos] === '{') {
+            const closeEnv = findHtmlSafeBraceEnd(input, endPos);
+            if (closeEnv !== -1) endPos = closeEnv + 1;
+          }
+          out += input.slice(i, endPos);
+          i = endPos;
+          continue;
+        }
+        if (i + 1 < n) {
+          out += input.slice(i, i + 2);
+          i += 2;
+          continue;
+        }
+      }
+      if (input[i] === '{' && isUnescapedAt(input, i)) {
+        const closeIdx = findHtmlSafeBraceEnd(input, i);
+        if (closeIdx !== -1) {
+          out += unwrapStandaloneBraces(input.slice(i + 1, closeIdx));
+          i = closeIdx + 1;
+          continue;
+        }
+      }
+      out += input[i++];
+    }
+    return out;
+  };
+
+  let cur = str;
+  if (cur.includes('\\')) {
+    for (let pass = 0; pass < 3; pass++) {
+      const next = runPass(cur, false);
+      if (next === cur) break;
+      cur = next;
+    }
+    cur = runPass(cur, true);
+  }
+  return unwrapStandaloneBraces(cur);
+}
+
+const SAFE_LATEX_COLOR_NAMES = new Set([
+  'red', 'blue', 'green', 'orange', 'purple', 'violet', 'brown', 'teal',
+  'cyan', 'magenta', 'gray', 'grey', 'darkgray', 'darkgrey', 'lightgray',
+  'lightgrey', 'olive', 'pink', 'black', 'white', 'lime', 'yellow',
+  'darkred', 'darkblue', 'darkgreen', 'navy', 'maroon', 'crimson', 'indigo',
+  'gold', 'coral', 'aqua', 'fuchsia', 'silver',
+]);
+
+function resolveSafeLatexColor(rawColor) {
+  const c = String(rawColor || '').trim().toLowerCase();
+  if (!c) return '';
+  if (SAFE_LATEX_COLOR_NAMES.has(c)) return c;
+  if (/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/.test(c)) {
+    return c === '#cc0001' ? '#cc0000' : c;
+  }
+  return '';
+}
+
+function formatTextttInner(escapedInner) {
+  let t = String(escapedInner || '');
+  for (let pass = 0; pass < 2; pass++) {
+    t = replaceBalancedMultiArgCmd(t, 'textcolor', 2, (rawColor, inner) => {
+      const safeColor = resolveSafeLatexColor(rawColor);
+      return safeColor ? `<span style="color:${safeColor}">${inner}</span>` : inner;
+    });
+    t = replaceBalancedCmd(t, 'textbf', (inner) => `<strong>${inner}</strong>`);
+    t = replaceBalancedCmd(t, 'emph', (inner) => `<em>${inner}</em>`);
+    t = replaceBalancedCmd(t, 'textit', (inner) => `<em>${inner}</em>`);
+    t = replaceBalancedCmd(t, 'underline', (inner) => `<u>${inner}</u>`);
+    t = replaceBalancedCmd(t, 'uline', (inner) => `<u>${inner}</u>`);
+    t = replaceBalancedCmd(t, 'textsuperscript', (inner) => `<sup>${inner}</sup>`);
+    t = replaceBalancedCmd(t, 'textsubscript', (inner) => `<sub>${inner}</sub>`);
+    t = replaceBalancedCmd(t, 'texttt', (inner) => inner);
+  }
+  // Single-pass TeX character unescaping inside typewriter spans:
+  // preserves literal -- / --- / ~ and unescaped TeX commands like \cite{a},
+  // while never double-unescaping \textbackslash{}_ -> \_.
+  t = t.replace(
+    /\\\\|\\textbackslash(?![A-Za-z])(?:\{\})?|\\textasciitilde(?![A-Za-z])(?:\{\})?|\\textasciicircum(?![A-Za-z])(?:\{\})?|\\textbar(?![A-Za-z])(?:\{\})?|\\textless(?![A-Za-z])(?:\{\})?|\\textgreater(?![A-Za-z])(?:\{\})?|\\&amp;|\\([%_$#{} ])/g,
+    (m, esc) => {
+      if (m === '\\\\') return '\\\\';
+      if (m === '\\&amp;') return '&amp;';
+      if (m.startsWith('\\textbackslash')) return '\\';
+      if (m.startsWith('\\textasciitilde')) return '~';
+      if (m.startsWith('\\textasciicircum')) return '^';
+      if (m.startsWith('\\textbar')) return '|';
+      if (m.startsWith('\\textless')) return '&lt;';
+      if (m.startsWith('\\textgreater')) return '&gt;';
+      return esc !== undefined ? esc : m;
+    }
+  );
+  return t;
+}
+
 function formatTextSegment(rawSeg, mathRaw, opts = {}) {
   const interactive = opts.interactive !== false;
   const allowLineBreaks = opts.allowLineBreaks !== false;
   const labels = (state.paper && state.paper.labels) || {};
   const labelPages = (state.paper && state.paper.labelPages) || {};
   const labelNames = (state.paper && state.paper.labelNames) || {};
-  let s = escapeHtml(rawSeg);
+
+  // Protect \verb|...| / \verb*|...| BEFORE HTML escaping and all other replacements
+  const { text: verbSafeSeg, verbTokens } = extractVerbTokens(rawSeg);
+  let s = escapeHtml(verbSafeSeg);
+
+  // Protect \texttt{...} and legacy {\tt ...} BEFORE URL/ligature/cite/unknown-cmd passes,
+  // so --, ---, ~, and literal commands like \cite{a} stay intact (matching TeX cmtt & _VERBATIM_ARG_CMDS).
+  const ttTokens = [];
+  const stashTextttToken = (rawInner) => {
+    let hasLeadingClose = false;
+    let openChg = false;
+    for (let k = 0; k < rawInner.length; k++) {
+      const ch = rawInner[k];
+      if (ch === '\uE002') {
+        openChg = true;
+      } else if (ch === '\uE003') {
+        if (!openChg) hasLeadingClose = true;
+        openChg = false;
+      }
+    }
+    const isUnbalanced = hasLeadingClose || openChg;
+    const formattedInner = formatTextttInner(isUnbalanced ? stripDiffMarkers(rawInner) : rawInner);
+    const idx = ttTokens.length;
+    ttTokens.push({
+      html: `<code>${formattedInner}</code>`,
+      plain: stripDiffMarkers(formattedInner).replace(/<[^>]+>/g, ''),
+    });
+    let token = `\uE006T${idx}\uE007`;
+    if (hasLeadingClose) token += '\uE003';
+    if (openChg) token += '\uE002';
+    return token;
+  };
+  if (s.includes('\\texttt')) {
+    s = replaceBalancedCmd(s, 'texttt', (inner) => stashTextttToken(inner));
+  }
+  if (s.includes('\\tt')) {
+    const ttGroupRe = /\{\\(?:tt|ttfamily)(?![A-Za-z])\s*/g;
+    let ttOut = '';
+    let ttPos = 0;
+    while (ttPos < s.length) {
+      ttGroupRe.lastIndex = ttPos;
+      const m = ttGroupRe.exec(s);
+      if (!m) { ttOut += s.slice(ttPos); break; }
+      if (!isUnescapedAt(s, m.index)) {
+        ttOut += s.slice(ttPos, m.index + 1);
+        ttPos = m.index + 1;
+        continue;
+      }
+      const closeIdx = findBalancedBraceEnd(s, m.index);
+      if (closeIdx === -1) {
+        ttOut += s.slice(ttPos, m.index + m[0].length);
+        ttPos = m.index + m[0].length;
+        continue;
+      }
+      ttOut += s.slice(ttPos, m.index);
+      ttOut += stashTextttToken(s.slice(m.index + m[0].length, closeIdx));
+      ttPos = closeIdx + 1;
+    }
+    s = ttOut;
+  }
 
   // Protect URLs/hrefs BEFORE ~, --, \\ conversions so URLs are never mangled
   const linkTokens = [];
-  const restoreLinkTokens = (str) => str
+  const restoreProtectedTokens = (str) => str
     .replace(/\uE004L(\d+)\uE005/g, (_, idx) => linkTokens[Number(idx)] || '')
     .replace(/\uE004H(\d+)\uE005/g, (_, idx) => linkTokens[Number(idx)] || '')
-    .replace(/\uE004E\uE005/g, '</a>');
-  const stripLinkTokensPlain = (str) => str
+    .replace(/\uE004E\uE005/g, '</a>')
+    .replace(/\uE006T(\d+)\uE007/g, (_, idx) => (ttTokens[Number(idx)] && ttTokens[Number(idx)].html) || '')
+    .replace(/\uE006V(\d+)\uE007/g, (_, idx) => (verbTokens[Number(idx)] && verbTokens[Number(idx)].html) || '');
+  const stripProtectedTokensPlain = (str) => str
     .replace(/\uE004L(\d+)\uE005/g, (_, idx) => (linkTokens[Number(idx)] || '').replace(/<[^>]+>/g, ''))
     .replace(/\uE004H(\d+)\uE005/g, '')
-    .replace(/\uE004E\uE005/g, '');
+    .replace(/\uE004E\uE005/g, '')
+    .replace(/\uE006T(\d+)\uE007/g, (_, idx) => (ttTokens[Number(idx)] && ttTokens[Number(idx)].plain) || '')
+    .replace(/\uE006V(\d+)\uE007/g, (_, idx) => (verbTokens[Number(idx)] && verbTokens[Number(idx)].plain) || '');
 
   s = replaceBalancedCmd(s, 'url', (rawUrl) => {
     const clean = unescapeLatexUrl(rawUrl);
@@ -2146,16 +2937,28 @@ function formatTextSegment(rawSeg, mathRaw, opts = {}) {
   s = s.replace(/\\\\\*?(?:\[[^\]]*\])?[ \t]*\n?/g, allowLineBreaks ? '<br/>' : ' ');
 
   // Escaped characters, symbols & spacing
-  s = s.replace(/\\%/g, '%').replace(/\\_/g, '_').replace(/\\&amp;/g, '&amp;').replace(/\\#/g, '#').replace(/\\\$/g, '$');
+  s = s.replace(/\\%/g, '%').replace(/\\_/g, '_').replace(/\\&amp;/g, '&amp;').replace(/\\#/g, '#').replace(/\\\$/g, '$').replace(/\\ /g, ' ');
   s = s.replace(/~/g, '&nbsp;').replace(/---/g, '—').replace(/--/g, '–');
   s = s.replace(/\\qquad(?![A-Za-z])/g, '&emsp;&emsp;').replace(/\\quad(?![A-Za-z])/g, '&emsp;');
   s = s.replace(/\\dotfill(?![A-Za-z])(?:\{\})?/g, allowLineBreaks ? '<span class="lr-dotfill" aria-hidden="true"></span>' : ' ');
   s = s.replace(/\\nolinebreak(?![A-Za-z])(?:\[[^\]]*\])?/g, '').replace(/\\allowbreak(?![A-Za-z])(?:\{\})?/g, '');
-  s = s.replace(/\\LaTeX(?![A-Za-z])(?:\{\})?/g, 'LaTeX').replace(/\\TeX(?![A-Za-z])(?:\{\})?/g, 'TeX');
+  s = s.replace(/\\XeLaTeX(?![A-Za-z])(?:\{\})?/g, 'XeLaTeX')
+       .replace(/\\LuaLaTeX(?![A-Za-z])(?:\{\})?/g, 'LuaLaTeX')
+       .replace(/\\BibTeX(?![A-Za-z])(?:\{\})?/g, 'BibTeX')
+       .replace(/\\LaTeX(?![A-Za-z])(?:\{\})?/g, 'LaTeX')
+       .replace(/\\TeX(?![A-Za-z])(?:\{\})?/g, 'TeX');
   s = s.replace(/\\copyright(?![A-Za-z])(?:\{\})?/g, '©').replace(/\\textregistered(?![A-Za-z])(?:\{\})?/g, '®');
   s = s.replace(/\\checkmark(?![A-Za-z])(?:\{\})?/g, '✓');
   s = s.replace(/\\S(?![A-Za-z])(?:\{\})?/g, '§').replace(/\\P(?![A-Za-z])(?:\{\})?/g, '¶');
   s = s.replace(/\\dag(?![A-Za-z])(?:\{\})?/g, '†').replace(/\\ddag(?![A-Za-z])(?:\{\})?/g, '‡');
+  s = s.replace(/\\textperthousand(?![A-Za-z])(?:\{\})?/g, '‰')
+       .replace(/\\textdegree(?![A-Za-z])(?:\{\})?/g, '°')
+       .replace(/\\textcelsius(?![A-Za-z])(?:\{\})?/g, '℃')
+       .replace(/\\texttrademark(?![A-Za-z])(?:\{\})?/g, '™')
+       .replace(/\\textbullet(?![A-Za-z])(?:\{\})?/g, '•')
+       .replace(/\\textemdash(?![A-Za-z])(?:\{\})?/g, '—')
+       .replace(/\\textendash(?![A-Za-z])(?:\{\})?/g, '–')
+       .replace(/\\textellipsis(?![A-Za-z])(?:\{\})?/g, '…');
   s = s.replace(/\\textasciitilde(?![A-Za-z])(?:\{\})?/g, '~').replace(/\\textbar(?![A-Za-z])(?:\{\})?/g, '|');
   s = s.replace(/\\(?:par|newline)\b(?:\{\})?\s*|\\linebreak\b(?:\[[^\]]*\])?\s*/g, allowLineBreaks ? '<br/>' : ' ');
   s = s.replace(/\\label\{[^}]*\}/g, '');
@@ -2214,7 +3017,10 @@ function formatTextSegment(rawSeg, mathRaw, opts = {}) {
   // Nested formatting commands using balanced braces
   for (let pass = 0; pass < 3; pass++) {
     s = replaceBalancedMultiArgCmd(s, 'texorpdfstring', 2, (texPart) => texPart);
-    s = replaceBalancedMultiArgCmd(s, 'textcolor', 2, (_c, inner) => inner);
+    s = replaceBalancedMultiArgCmd(s, 'textcolor', 2, (rawColor, inner) => {
+      const safeColor = resolveSafeLatexColor(rawColor);
+      return safeColor ? `<span style="color:${safeColor}">${inner}</span>` : inner;
+    });
     s = replaceBalancedMultiArgCmd(s, 'fcolorbox', 3, (_b, _c, inner) => `<span class="lr-fbox lr-colorbox">${inner}</span>`);
     s = replaceBalancedMultiArgCmd(s, 'colorbox', 2, (_c, inner) => `<span class="lr-colorbox">${inner}</span>`);
     s = replaceBalancedMultiArgCmd(s, 'parbox', 2, (_w, inner) => `<span class="lr-parbox">${inner}</span>`);
@@ -2229,6 +3035,14 @@ function formatTextSegment(rawSeg, mathRaw, opts = {}) {
     s = replaceBalancedCmd(s, 'textit', (inner) => `<em>${inner}</em>`);
     s = replaceBalancedCmd(s, 'texttt', (inner) => `<code>${inner}</code>`);
     s = replaceBalancedCmd(s, 'underline', (inner) => `<u>${inner}</u>`);
+    s = replaceBalancedCmd(s, 'uline', (inner) => `<u>${inner}</u>`);
+    s = replaceBalancedCmd(s, 'ul', (inner) => `<u>${inner}</u>`);
+    s = replaceBalancedCmd(s, 'uuline', (inner) => `<u>${inner}</u>`);
+    s = replaceBalancedCmd(s, 'uwave', (inner) => `<u>${inner}</u>`);
+    s = replaceBalancedCmd(s, 'sout', (inner) => `<del>${inner}</del>`);
+    s = replaceBalancedCmd(s, 'st', (inner) => `<del>${inner}</del>`);
+    s = replaceBalancedCmd(s, 'hl', (inner) => `<mark class="lr-hl">${inner}</mark>`);
+    s = replaceBalancedCmd(s, 'enquote', (inner) => `“${inner}”`);
     s = replaceBalancedCmd(s, 'textsc', (inner) => `<span style="font-variant:small-caps;">${inner}</span>`);
     s = replaceBalancedCmd(s, 'textrm', (inner) => inner);
     s = replaceBalancedCmd(s, 'textsf', (inner) => inner);
@@ -2246,13 +3060,13 @@ function formatTextSegment(rawSeg, mathRaw, opts = {}) {
   const fnStartIdx = Array.isArray(activeFootnoteCollector) ? activeFootnoteCollector.length : -1;
   s = replaceBalancedCmd(s, 'footnote', (inner) => {
     if (!interactive) return '';
-    const cleanedInner = inner
+    const cleanedInner = sanitizeUnknownLatexInHtml(inner)
       .replace(/\\\{/g, '{')
       .replace(/\\\}/g, '}')
       .replace(/\\textbackslash(?![A-Za-z])(?:\{\})?/g, '\\');
     if (Array.isArray(activeFootnoteCollector)) {
       const num = activeFootnoteCollector.length + 1;
-      const plainTip = stripLinkTokensPlain(cleanedInner)
+      const plainTip = stripProtectedTokensPlain(cleanedInner)
         .replace(/<[^>]+>/g, '')
         .replace(/&nbsp;/g, ' ')
         .replace(/&emsp;/g, ' ')
@@ -2264,17 +3078,18 @@ function formatTextSegment(rawSeg, mathRaw, opts = {}) {
         .replace(/[\uE002\uE003]/g, '')
         .replace(/\s+/g, ' ')
         .trim();
-      activeFootnoteCollector.push(restoreLinkTokens(cleanedInner));
+      activeFootnoteCollector.push(restoreProtectedTokens(cleanedInner));
       return `<sup class="fn-sup" title="${escapeHtml(plainTip)}">${num}</sup>`;
     }
-    return `<span class="cite-chip">注: ${restoreLinkTokens(cleanedInner)}</span>`;
+    return `<span class="cite-chip">注: ${restoreProtectedTokens(cleanedInner)}</span>`;
   });
 
-  // Residual formatting switches & escaped braces
+  // Residual formatting switches, universal unknown-command fallback, & escaped braces
   s = s.replace(/\\(?:zihao|linespread|color)(?:\[[^\]]*\])?\{[^}]*\}/g, '');
   s = s.replace(/\\(?:noindent|centering|selectfont|bfseries|mdseries|normalfont|ynhei|ynsong|ynarial|ynli|ynxin|normalsize|small|large|Large|LARGE|huge|Huge|footnotesize|scriptsize|tiny)(?![A-Za-z])\s*/g, '');
+  s = sanitizeUnknownLatexInHtml(s);
   s = s.replace(/\\\{/g, '{').replace(/\\\}/g, '}').replace(/\\textbackslash(?![A-Za-z])(?:\{\})?/g, '\\');
-  s = restoreLinkTokens(s);
+  s = restoreProtectedTokens(s);
   s = s.replace(/\n/g, allowLineBreaks ? '<br/>' : ' ');
   return { html: s, fnStartIdx };
 }
@@ -2317,6 +3132,13 @@ function scanInlineMathTokens(text) {
   };
 
   while (i < n) {
+    if (text[i] === '\\' && text[i + 1] === 'v') {
+      const v = findVerbEnd(text, i);
+      if (v) {
+        i = v.afterEnd;
+        continue;
+      }
+    }
     if (text[i] === '\\' && text[i + 1] === '(' && isUnescapedAt(text, i)) {
       let end = text.indexOf('\\)', i + 2);
       while (end !== -1 && !isUnescapedAt(text, end)) {
@@ -2455,7 +3277,12 @@ function blockSearchableText(blk) {
   if (blk.kind === 'heading') return `${blk.number || ''} ${blk.title || ''}`;
   if (blk.kind === 'math') return blk.tex || '';
   if (blk.kind === 'paragraph') return blk.text || '';
-  if (blk.kind === 'list') return (blk.items || []).join(' ');
+  if (blk.kind === 'list') {
+    if (Array.isArray(blk.richItems) && blk.richItems.length) {
+      return blk.richItems.map((it) => `${(it && it.marker) || ''} ${(it && it.text) || ''} ${((it && it.children) || []).map((ch) => blockSearchableText(ch)).join(' ')}`).join(' ');
+    }
+    return (blk.items || []).join(' ');
+  }
   if (blk.kind === 'code') return `${blk.number || ''} ${blk.caption || ''} ${blk.lang || blk.language || ''} ${blk.code || blk.text || ''}`;
   if (blk.kind === 'figure') {
     const chTxt = (blk.children || []).map((ch) => blockSearchableText(ch)).join(' ');
@@ -2470,9 +3297,9 @@ function blockSearchableText(blk) {
     const rowTxt = (blk.rows || []).map((r) => (r.cells || []).map((c) => c.text || '').join(' ')).join(' ');
     return `${blk.number || ''} ${blk.caption || ''} ${rowTxt}`;
   }
-  if (blk.kind === 'theorem' || blk.kind === 'abstract' || blk.kind === 'callout') {
+  if (blk.kind === 'theorem' || blk.kind === 'abstract' || blk.kind === 'callout' || blk.kind === 'quote') {
     const chTxt = (blk.children || []).map((ch) => blockSearchableText(ch)).join(' ');
-    return `${blk.title || ''} ${chTxt}`;
+    return `${blk.title || ''} ${blk.text || ''} ${chTxt}`;
   }
   if (blk.kind === 'tikz') return blk.rawTex || '';
   if (blk.kind === 'bibliography') {
@@ -2582,25 +3409,87 @@ function findSectionHintForBlock(blockId) {
   return lastHeading;
 }
 
+function buildOpenCommentBlockSet() {
+  const set = new Set();
+  for (const c of state.comments || []) {
+    if (c && c.status === 'open') {
+      const bid = resolvedCommentBlockId(c);
+      if (bid) set.add(bid);
+    }
+  }
+  return set;
+}
+
+function blockHasFigureTransientState(blk, checkMcpCache = false, depth = 0) {
+  if (!blk || depth > 8) return false;
+  if (blk.kind === 'figure') {
+    if (blk.isCover) {
+      const rel = (blk.images && blk.images[0]) || '';
+      if (rel && state.shownCovers.has(rel)) return true;
+    } else {
+      for (const rel of blk.images || []) {
+        if (state.hiddenFigs.has(rel)) return true;
+        if (!IS_MCP_APP && state.figBust > 0) return true;
+        if (checkMcpCache && IS_MCP_APP && figureUrl(rel)) return true;
+      }
+      for (const sf of blk.subfigures || []) {
+        for (const rel of sf.images || []) {
+          if (state.hiddenFigs.has(rel)) return true;
+          if (!IS_MCP_APP && state.figBust > 0) return true;
+          if (checkMcpCache && IS_MCP_APP && figureUrl(rel)) return true;
+        }
+        if (checkMcpCache && IS_MCP_APP && sf.tikzHash && tikzUrl(sf.tikzHash)) return true;
+        if (Array.isArray(sf.children) && sf.children.some((ch) => blockHasFigureTransientState(ch, checkMcpCache, depth + 1))) return true;
+      }
+    }
+    if (checkMcpCache && IS_MCP_APP && blk.tikzHash && tikzUrl(blk.tikzHash)) return true;
+  }
+  if (blk.kind === 'tikz') {
+    if (checkMcpCache && IS_MCP_APP && blk.tikzHash && tikzUrl(blk.tikzHash)) return true;
+  }
+  if (Array.isArray(blk.children) && blk.children.some((ch) => blockHasFigureTransientState(ch, checkMcpCache, depth + 1))) return true;
+  if (Array.isArray(blk.richItems)) {
+    for (const it of blk.richItems) {
+      if (it && Array.isArray(it.children) && it.children.some((ch) => blockHasFigureTransientState(ch, checkMcpCache, depth + 1))) return true;
+    }
+  }
+  return false;
+}
+
 function makeActionsHtml(blk) {
+  const pureBase = pureBaseRenderDepth > 0;
   const loc = `${escapeHtml(blk.file)}:L${blk.lineStart}`;
   const chgBadge = blk.changed ? `<span class="chg-badge">${blk.changeType === 'inserted' ? '新增' : '已修改'}</span>` : '';
   const hasCompare = blk.changed && Array.isArray(blk.diffCompare) && blk.diffCompare.length > 0;
+  const isDiffOpen = !pureBase && state.openDiffBlocks.has(blk.id);
   const cmpBtn = hasCompare
-    ? `<button class="btn sm${state.openDiffBlocks.has(blk.id) ? ' active' : ''}" data-act="toggle-diff-box" data-bid="${blk.id}">对比原文</button>`
+    ? `<button class="btn sm${isDiffOpen ? ' active' : ''}" data-act="toggle-diff-box" data-bid="${blk.id}">对比原文</button>`
     : '';
   const canRevert = Boolean(blk.changed && (!Array.isArray(blk.changedImages) || !blk.changedImages.length || hasCompare));
   const revBtn = canRevert
     ? `<button class="btn sm" data-act="revert-block" data-bid="${blk.id}" title="将本块 .tex 安全还原回当前对比基线">撤销本块</button>`
     : '';
+  const canTexRender = Boolean(
+    state.paper
+    && state.paper.texEngineAvailable !== false
+    && blk.kind !== 'tikz'
+    && blk.kind !== 'bibliography'
+    && blk.rawTex,
+  );
+  const isTexMode = !pureBase && state.texRenderedBlocks.has(blk.id);
+  const texBtn = canTexRender
+    ? `<button class="btn sm${isTexMode ? ' active' : ''}" data-act="render-block-tex" data-bid="${blk.id}" title="使用本地 TeX 引擎渲染本块为图片（复杂公式/冷门宏包兜底）">${isTexMode ? '返回 KaTeX' : 'TeX渲染'}</button>`
+    : '';
+  const isRawOpen = !pureBase && state.openRawBlocks.has(blk.id);
   const lineTitle = IS_MCP_APP ? '在侧栏打开源文件（或复制定位）' : '复制文件与行号';
   return `
     <div class="blk-actions">
       ${chgBadge}
       ${cmpBtn}
       ${revBtn}
+      ${texBtn}
       <button class="line-tag" data-act="open-line" data-file="${escapeHtml(blk.file)}" data-line="${blk.lineStart}" title="${lineTitle}">${loc}</button>
-      <button class="btn sm${state.openRawBlocks.has(blk.id) ? ' active' : ''}" data-act="toggle-raw" data-bid="${blk.id}">源码</button>
+      <button class="btn sm${isRawOpen ? ' active' : ''}" data-act="toggle-raw" data-bid="${blk.id}">源码</button>
       <button class="btn sm primary" data-act="add-comment" data-bid="${blk.id}">+ 批注</button>
     </div>
   `;
@@ -2610,6 +3499,13 @@ function blockPreviewText(blk) {
   if (blk.kind === 'heading') return stripDiffMarkers(`${blk.number ? blk.number + ' ' : ''}${blk.title}`);
   if (blk.kind === 'math') return blk.tex;
   if (blk.kind === 'paragraph') return stripDiffMarkers(blk.text);
+  if (blk.kind === 'quote') {
+    const chTxt = (blk.children || []).map((ch) => blockSearchableText(ch)).join(' ').trim();
+    return stripDiffMarkers(chTxt || blk.text || blk.rawTex || '').slice(0, 140);
+  }
+  if (blk.kind === 'list') {
+    return stripDiffMarkers(blockSearchableText(blk) || blk.rawTex || '').slice(0, 140);
+  }
   if (blk.kind === 'figure' || blk.kind === 'table' || blk.kind === 'algorithm' || blk.kind === 'code') return stripDiffMarkers(`${blk.number || ''}${blk.number && blk.caption ? ': ' : ''}${blk.caption || ''}`) || (blk.code || blk.rawTex || '').slice(0, 120);
   if (blk.kind === 'theorem' || blk.kind === 'callout') return blk.title || (blk.rawTex || '').slice(0, 120);
   if (blk.kind === 'tikz') return `[TikZ] ${blk.file}:L${blk.lineStart}-${blk.lineEnd}`;
@@ -2690,7 +3586,8 @@ function renderTableInnerHtml(tbl) {
 }
 
 function renderFigureImgTag(rel, bid = '') {
-  const src = figureUrl(rel);
+  const pureBase = pureBaseRenderDepth > 0;
+  const src = pureBase && IS_MCP_APP ? '' : figureUrl(rel, 0, pureBase);
   if (IS_MCP_APP) {
     if (src) {
       return `<div class="fig-img-wrap" data-fig-rel="${escapeHtml(rel)}" data-fig-bid="${escapeHtml(bid)}"><img src="${escapeHtml(src)}" data-mcp-fig="${escapeHtml(rel)}" data-fig-rel="${escapeHtml(rel)}" data-fig-bid="${escapeHtml(bid)}" decoding="async" alt="${escapeHtml(rel)}" /></div>`;
@@ -2701,7 +3598,8 @@ function renderFigureImgTag(rel, bid = '') {
 }
 
 function renderTikzImgHtml(hash, bid = '') {
-  const src = tikzUrl(hash);
+  const pureBase = pureBaseRenderDepth > 0;
+  const src = pureBase && IS_MCP_APP ? '' : tikzUrl(hash);
   if (IS_MCP_APP) {
     if (src) {
       return `<div class="tikz-img-wrap" data-tikz-hash="${escapeHtml(hash)}" data-tikz-bid="${escapeHtml(bid)}"><img src="${escapeHtml(src)}" data-mcp-tikz="${escapeHtml(hash)}" data-tikz-hash="${escapeHtml(hash)}" data-tikz-bid="${escapeHtml(bid)}" decoding="async" alt="TikZ ${escapeHtml(hash)}" /></div>`;
@@ -2722,16 +3620,19 @@ function renderTikzInnerHtml(blk, parentBid = '') {
 }
 
 function renderFigureInnerHtml(blk, parentBid = '', depth = 0) {
+  const pureBase = pureBaseRenderDepth > 0;
   const bid = blk.id || parentBid || '';
   const chgImgSet = new Set(Array.isArray(blk.changedImages) ? blk.changedImages : []);
   const capSep = state.paper && !state.paper.isCjk ? ': ' : '：';
-  const capHtml = (blk.number || blk.caption)
-    ? `<div class="card-cap">${blk.number ? `<strong>${escapeHtml(blk.number)}</strong>${blk.caption ? capSep : ''}` : ''}${renderInlineLatex(blk.caption || '')}</div>`
+  const hasNum = Boolean(String(blk.number || '').trim());
+  const hasCap = Boolean(String(blk.caption || '').trim());
+  const capHtml = (hasNum || hasCap)
+    ? `<div class="card-cap">${hasNum ? `<strong>${escapeHtml(blk.number)}</strong>${hasCap ? capSep : ''}` : ''}${hasCap ? renderInlineLatex(blk.caption) : ''}</div>`
     : '';
 
   if (blk.isCover) {
     const rel = (blk.images && blk.images[0]) || '';
-    const show = state.shownCovers.has(rel);
+    const show = !pureBase && state.shownCovers.has(rel);
     const isImgChg = chgImgSet.has(rel);
     const imgBadge = isImgChg ? '<span class="fig-chg-pill">图片已更新</span>' : '';
     return `
@@ -2762,7 +3663,7 @@ function renderFigureInnerHtml(blk, parentBid = '', depth = 0) {
       const flexStyle = hasWf ? ` style="flex:0 0 calc(${wfPct}% - 8px);"` : '';
       const itemCls = hasWf ? 'subfig-item has-wf' : 'subfig-item';
       const sfImgs = (sf.images || []).map((rel) => {
-        const hidden = state.hiddenFigs.has(rel);
+        const hidden = !pureBase && state.hiddenFigs.has(rel);
         const isImgChg = chgImgSet.has(rel);
         const imgBadge = isImgChg ? '<span class="fig-chg-pill">图片已更新</span>' : '';
         return `
@@ -2798,7 +3699,7 @@ function renderFigureInnerHtml(blk, parentBid = '', depth = 0) {
   }
 
   const imgs = (blk.images || []).map((rel) => {
-    const hidden = state.hiddenFigs.has(rel);
+    const hidden = !pureBase && state.hiddenFigs.has(rel);
     const isImgChg = chgImgSet.has(rel);
     const imgBadge = isImgChg ? '<span class="fig-chg-pill">图片已更新</span>' : '';
     return `
@@ -2814,11 +3715,99 @@ function renderFigureInnerHtml(blk, parentBid = '', depth = 0) {
   return `<div class="figure-card">${imgs}${childrenHtml}${capHtml}</div>`;
 }
 
+const ALLOWED_LIST_STYLES = new Set([
+  'list-style-paren-arabic',
+  'list-style-paren-roman',
+  'list-style-paren-alpha',
+  'list-style-arabic-paren',
+  'list-style-none',
+]);
+
+function renderHeadingInnerHtml(blk, isInner = false) {
+  const lvl = typeof blk.level === 'number' ? blk.level : (isInner ? 3 : 2);
+  const idAttr = blk.anchorId ? ` id="${escapeHtml(blk.anchorId)}"` : '';
+  const titleHtml = renderInlineLatex(blk.title || '');
+  if (lvl === 0) {
+    const numHtml = blk.number ? `<span class="part-num">${escapeHtml(blk.number)}</span>` : '';
+    return `<div class="part-banner"${idAttr}>${numHtml}<span class="part-title">${titleHtml}</span></div>`;
+  }
+  const num = blk.number ? `${escapeHtml(blk.number)} ` : '';
+  if (lvl === 5) {
+    const sty = isInner ? ' style="margin:8px 0 4px;"' : '';
+    return `<h5 class="para-heading para-heading-5"${idAttr}${sty}>${num}${titleHtml}</h5>`;
+  }
+  if (lvl >= 6) {
+    const sty = isInner ? ' style="margin:6px 0 4px;"' : '';
+    return `<div class="para-heading para-heading-6"${idAttr}${sty}>${num}${titleHtml}</div>`;
+  }
+  const tag = `h${Math.min(4, Math.max(1, lvl))}`;
+  const sty = isInner ? ' style="margin:8px 0 4px;"' : '';
+  return `<${tag}${idAttr}${sty}>${num}${titleHtml}</${tag}>`;
+}
+
+function renderQuoteInnerHtml(q, parentBid = '', depth = 0) {
+  const bid = (q && q.id) || parentBid || '';
+  const bodyHtml = Array.isArray(q && q.children) && q.children.length
+    ? renderInnerChildren(q.children, bid, depth + 1)
+    : (q && q.text ? `<p style="margin:0;">${renderInlineLatex(q.text)}</p>` : '');
+  return `<blockquote class="quote-card">${bodyHtml}</blockquote>`;
+}
+
+function renderListInnerHtml(lst, parentBid = '', depth = 0, notesOut = null) {
+  if (depth > 8 || !lst) return '';
+  const tag = lst.ordered ? 'ol' : 'ul';
+  const rawStart = lst.start;
+  const parsedStart = (rawStart !== null && rawStart !== undefined && typeof rawStart !== 'boolean' && String(rawStart).trim() !== '')
+    ? Number(rawStart)
+    : NaN;
+  const hasCustomStart = Boolean(lst.ordered) && Number.isFinite(parsedStart) && Math.trunc(parsedStart) !== 1;
+  const startNum = hasCustomStart ? Math.trunc(parsedStart) : 1;
+  const startAttr = hasCustomStart ? ` start="${startNum}"` : '';
+  const rawStyle = String(lst.listStyle || '').trim();
+  const normStyle = rawStyle ? (rawStyle.startsWith('list-style-') ? rawStyle : `list-style-${rawStyle}`) : '';
+  const styleCls = ALLOWED_LIST_STYLES.has(normStyle) ? normStyle : '';
+  const hasRich = Array.isArray(lst.richItems) && lst.richItems.length > 0;
+  const allCustom = hasRich && lst.richItems.every((it) => it && it.hasCustomMarker);
+  const clsList = ['lr-list', styleCls, allCustom ? 'all-custom-markers' : ''].filter(Boolean);
+  const styleAttr = hasCustomStart && styleCls && styleCls !== 'list-style-none'
+    ? ` style="--lr-list-start:${startNum - 1};"`
+    : '';
+  const localNotes = Array.isArray(notesOut) ? notesOut : [];
+  let lis = '';
+  if (hasRich) {
+    lis = lst.richItems.map((it) => {
+      if (!it) return '';
+      const isCustom = Boolean(it.hasCustomMarker);
+      const markerTxt = String(it.marker || '').trim();
+      const markerHtml = isCustom && markerTxt
+        ? `<span class="li-marker">${renderInlineLatex(it.marker)}</span> `
+        : '';
+      const r = renderInlineWithFootnotes(it.text || '');
+      if (r.notes.length) localNotes.push(...r.notes);
+      const chHtml = Array.isArray(it.children) && it.children.length
+        ? renderInnerChildren(it.children, parentBid, depth + 1)
+        : '';
+      const liCls = isCustom ? ' class="custom-marker"' : '';
+      return `<li${liCls}>${markerHtml}${r.html}${chHtml}</li>`;
+    }).join('');
+  } else {
+    lis = (lst.items || []).map((it) => {
+      const r = renderInlineWithFootnotes(it);
+      if (r.notes.length) localNotes.push(...r.notes);
+      return `<li>${r.html}</li>`;
+    }).join('');
+  }
+  const listHtml = `<${tag} class="${clsList.join(' ')}"${startAttr}${styleAttr}>${lis}</${tag}>`;
+  if (Array.isArray(notesOut)) return listHtml;
+  return `${listHtml}${renderFootnoteList(localNotes)}`;
+}
+
 function renderTheoremInnerHtml(blk, parentBid = '', depth = 0) {
   const bid = blk.id || parentBid || '';
   const isProof = blk.env === 'proof';
+  const hasQed = Boolean(blk.hasQed);
   const isPlain = !isProof && blk.style !== 'definition';
-  const tCls = ['theorem-card', isProof ? 'proof' : '', isPlain ? 'thm-plain' : 'thm-def'].filter(Boolean).join(' ');
+  const tCls = ['theorem-card', isProof ? 'proof' : '', hasQed ? 'has-qed' : '', isPlain ? 'thm-plain' : 'thm-def'].filter(Boolean).join(' ');
   const idAttr = blk.id && parentBid ? ` id="${escapeHtml(blk.id)}"` : '';
   return `<div class="${tCls}"${idAttr}><div class="theorem-title">${renderInlineLatex(blk.title || '')}</div><div class="theorem-body">${renderInnerChildren(blk.children, bid, depth + 1)}</div></div>`;
 }
@@ -2840,25 +3829,17 @@ function renderInnerChildren(children, parentBid = '', depth = 0) {
   return children.map((ch) => {
     if (!ch || !ch.kind) return '';
     if (ch.kind === 'heading') {
-      const tag = `h${Math.min(4, Math.max(1, ch.level || 3))}`;
-      const idAttr = ch.anchorId ? ` id="${escapeHtml(ch.anchorId)}"` : '';
-      const num = ch.number ? `${escapeHtml(ch.number)} ` : '';
-      return `<${tag}${idAttr} style="margin:8px 0 4px;">${num}${renderInlineLatex(ch.title || '')}</${tag}>`;
+      return renderHeadingInnerHtml(ch, true);
     }
     if (ch.kind === 'math') {
       const idAttr = ch.id ? ` id="${escapeHtml(ch.id)}"` : '';
       return `<div class="math-row ${ch.changed ? 'is-changed' : ''}"${idAttr}><div class="math-body">${renderKatex(ch.tex, true)}</div>${ch.number ? `<div class="math-num">${escapeHtml(ch.number)}</div>` : ''}</div>`;
     }
     if (ch.kind === 'list') {
-      const tag = ch.ordered ? 'ol' : 'ul';
-      const startAttr = ch.ordered && Number(ch.start) > 1 ? ` start="${Math.floor(Number(ch.start))}"` : '';
-      const notes = [];
-      const lis = (ch.items || []).map((it) => {
-        const r = renderInlineWithFootnotes(it);
-        if (r.notes.length) notes.push(...r.notes);
-        return `<li>${r.html}</li>`;
-      }).join('');
-      return `<${tag}${startAttr}>${lis}</${tag}>${renderFootnoteList(notes)}`;
+      return renderListInnerHtml(ch, parentBid, depth);
+    }
+    if (ch.kind === 'quote') {
+      return renderQuoteInnerHtml(ch, parentBid, depth);
     }
     if (ch.kind === 'paragraph') {
       const r = renderInlineWithFootnotes(ch.text);
@@ -2917,79 +3898,108 @@ function renderDiffCompareBox(blk) {
   `;
 }
 
-function renderBlock(blk) {
-  const openCs = commentsForBlock(blk.id);
-  const cls = ['blk', blk.changed ? 'is-changed' : '', openCs.length ? 'has-comment' : ''].filter(Boolean);
-  if (blk.kind === 'heading') cls.push('blk-heading');
-  else if (blk.kind === 'paragraph') cls.push('blk-para');
-  else if (blk.kind === 'math') cls.push('blk-math');
-  else if (blk.kind === 'figure') cls.push('blk-figure');
-  else if (blk.kind === 'table') cls.push('blk-table');
-  else if (blk.kind === 'tikz') cls.push('blk-tikz');
-  else if (blk.kind === 'callout') cls.push('blk-callout');
-  else if (blk.kind === 'code') cls.push('blk-code');
-  else if (blk.kind === 'theorem' || blk.kind === 'abstract') cls.push('blk-theorem');
-  else if (blk.kind === 'bibliography') cls.push('blk-bib');
-  let inner = '';
-  let blkNotes = [];
+function renderBlock(blk, opts = null) {
+  const enterPureBase = Boolean(opts && opts.pureBase);
+  if (enterPureBase) pureBaseRenderDepth++;
+  try {
+    const pureBase = pureBaseRenderDepth > 0;
+    const openCs = pureBase ? [] : commentsForBlock(blk.id);
+    const cls = ['blk', blk.changed ? 'is-changed' : '', openCs.length ? 'has-comment' : ''].filter(Boolean);
+    if (blk.kind === 'heading') {
+      cls.push('blk-heading');
+      if (blk.level === 0) cls.push('blk-part');
+      else if (blk.level >= 5) cls.push('blk-subpara');
+    } else if (blk.kind === 'paragraph') cls.push('blk-para');
+    else if (blk.kind === 'math') cls.push('blk-math');
+    else if (blk.kind === 'figure') cls.push('blk-figure');
+    else if (blk.kind === 'table') cls.push('blk-table');
+    else if (blk.kind === 'tikz') cls.push('blk-tikz');
+    else if (blk.kind === 'callout') cls.push('blk-callout');
+    else if (blk.kind === 'quote') cls.push('blk-quote');
+    else if (blk.kind === 'code') cls.push('blk-code');
+    else if (blk.kind === 'theorem' || blk.kind === 'abstract') cls.push('blk-theorem');
+    else if (blk.kind === 'bibliography') cls.push('blk-bib');
+    let inner = '';
+    let blkNotes = [];
 
-  if (blk.kind === 'heading') {
-    const tag = `h${Math.min(4, Math.max(1, blk.level))}`;
-    const num = blk.number ? `${escapeHtml(blk.number)} ` : '';
-    inner = `<${tag} id="${escapeHtml(blk.anchorId)}">${num}${renderInlineLatex(blk.title)}</${tag}>`;
-  } else if (blk.kind === 'hr') {
-    inner = renderHrHtml(blk);
-  } else if (blk.kind === 'math') {
-    inner = `<div class="math-row ${blk.changed ? 'is-changed' : ''}"><div class="math-body">${renderKatex(blk.tex, true)}</div>${blk.number ? `<div class="math-num">${escapeHtml(blk.number)}</div>` : ''}</div>`;
-  } else if (blk.kind === 'paragraph') {
-    const res = renderInlineWithFootnotes(blk.text);
-    blkNotes = res.notes;
-    inner = `<p style="margin:0;">${res.html}</p>`;
-  } else if (blk.kind === 'theorem') {
-    inner = renderTheoremInnerHtml(blk, blk.id, 0);
-  } else if (blk.kind === 'abstract') {
-    inner = renderAbstractInnerHtml(blk, blk.id, 0);
-  } else if (blk.kind === 'callout') {
-    inner = renderCalloutInnerHtml(blk, blk.id, 0);
-  } else if (blk.kind === 'tikz') {
-    inner = renderTikzInnerHtml(blk, blk.id);
-  } else if (blk.kind === 'list') {
-    const tag = blk.ordered ? 'ol' : 'ul';
-    const startAttr = blk.ordered && Number(blk.start) > 1 ? ` start="${Math.floor(Number(blk.start))}"` : '';
-    const lis = blk.items.map((it) => {
-      const r = renderInlineWithFootnotes(it);
-      if (r.notes.length) blkNotes.push(...r.notes);
-      return `<li>${r.html}</li>`;
-    }).join('');
-    inner = `<${tag}${startAttr} style="margin:4px 0;">${lis}</${tag}>`;
-  } else if (blk.kind === 'figure') {
-    inner = renderFigureInnerHtml(blk, blk.id, 0);
-  } else if (blk.kind === 'table') {
-    inner = renderTableInnerHtml(blk);
-  } else if (blk.kind === 'algorithm') {
-    inner = renderAlgorithmInnerHtml(blk);
-  } else if (blk.kind === 'code') {
-    inner = renderCodeInnerHtml(blk);
-  } else if (blk.kind === 'bibliography') {
-    const lis = (blk.entries || []).map((e) => {
-      const meta = [e.authorsFull || e.author, e.year ? `(${e.year})` : '', e.title, e.venue].filter(Boolean).join('. ');
-      return `<li id="${escapeHtml(bibDomId(e.key))}">${renderInlineLatex(meta)}</li>`;
-    }).join('');
-    inner = `<div class="blk-heading"><h1 id="${escapeHtml(blk.anchorId)}">${escapeHtml(blk.title)}</h1></div><ol class="bib-list">${lis}</ol>`;
-  }
+    if (blk.kind === 'heading') {
+      inner = renderHeadingInnerHtml(blk, false);
+    } else if (blk.kind === 'hr') {
+      inner = renderHrHtml(blk);
+    } else if (blk.kind === 'math') {
+      inner = `<div class="math-row ${blk.changed ? 'is-changed' : ''}"><div class="math-body">${renderKatex(blk.tex, true)}</div>${blk.number ? `<div class="math-num">${escapeHtml(blk.number)}</div>` : ''}</div>`;
+    } else if (blk.kind === 'paragraph') {
+      const res = renderInlineWithFootnotes(blk.text);
+      blkNotes = res.notes;
+      inner = `<p style="margin:0;">${res.html}</p>`;
+    } else if (blk.kind === 'theorem') {
+      inner = renderTheoremInnerHtml(blk, blk.id, 0);
+    } else if (blk.kind === 'abstract') {
+      inner = renderAbstractInnerHtml(blk, blk.id, 0);
+    } else if (blk.kind === 'callout') {
+      inner = renderCalloutInnerHtml(blk, blk.id, 0);
+    } else if (blk.kind === 'quote') {
+      inner = renderQuoteInnerHtml(blk, blk.id, 0);
+    } else if (blk.kind === 'tikz') {
+      inner = renderTikzInnerHtml(blk, blk.id);
+    } else if (blk.kind === 'list') {
+      inner = renderListInnerHtml(blk, blk.id, 0, blkNotes);
+    } else if (blk.kind === 'figure') {
+      inner = renderFigureInnerHtml(blk, blk.id, 0);
+    } else if (blk.kind === 'table') {
+      inner = renderTableInnerHtml(blk);
+    } else if (blk.kind === 'algorithm') {
+      inner = renderAlgorithmInnerHtml(blk);
+    } else if (blk.kind === 'code') {
+      inner = renderCodeInnerHtml(blk);
+    } else if (blk.kind === 'bibliography') {
+      const lis = (blk.entries || []).map((e) => {
+        const meta = [e.authorsFull || e.author, e.year ? `(${e.year})` : '', e.title, e.venue].filter(Boolean).join('. ');
+        return `<li id="${escapeHtml(bibDomId(e.key))}">${renderInlineLatex(meta)}</li>`;
+      }).join('');
+      inner = `<div class="blk-heading"><h1 id="${escapeHtml(blk.anchorId)}">${escapeHtml(blk.title)}</h1></div><ol class="bib-list">${lis}</ol>`;
+    }
 
-  let extra = renderFootnoteList(blkNotes);
-  if (state.openDiffBlocks.has(blk.id) && blk.diffCompare && blk.diffCompare.length) {
-    extra += renderDiffCompareBox(blk);
-  }
-  if (state.openRawBlocks.has(blk.id)) {
-    extra += `<div class="raw-tex-box">${escapeHtml(blk.rawTex)}</div>`;
-  }
-  if (openCs.length) {
-    extra += `<div class="inline-comments">${openCs.map((c) => `<div class="inline-comment-pill" data-act="focus-comment" data-cid="${c.id}"><strong>批注：</strong>${escapeHtml(c.note)}</div>`).join('')}</div>`;
-  }
-  if (state.activeComposer && state.activeComposer.blockId === blk.id) {
-    extra += `
+    const texRec = pureBase ? null : state.texRenderedBlocks.get(blk.id);
+    let extra = '';
+    if (texRec && texRec.status === 'ok' && texRec.dataUrl) {
+      const anchorKeep = blk.anchorId ? `<span id="${escapeHtml(blk.anchorId)}"></span>` : '';
+      inner = `${anchorKeep}<div class="tex-fallback-box"><img src="${escapeHtml(texRec.dataUrl)}" alt="TeX rendered block" /><div class="tex-fallback-meta"><span>已由本地 TeX 引擎渲染</span><button class="btn sm" data-act="render-block-tex" data-bid="${escapeHtml(blk.id)}">切回 KaTeX 文本视图</button></div></div>`;
+    } else {
+      if (texRec && texRec.status === 'loading') {
+        inner = `<div class="tex-fallback-box is-loading"><span>正在调用本地 TeX 引擎渲染本块…</span><button class="btn sm" data-act="render-block-tex" data-bid="${escapeHtml(blk.id)}">取消</button></div>${inner}`;
+      } else if (texRec && texRec.status === 'error') {
+        inner = `<div class="tex-fallback-box is-error"><span class="tex-fallback-err">本地 TeX 渲染失败：${escapeHtml(texRec.error || '未知错误')}</span><div class="tex-fallback-actions"><button class="btn sm" data-act="toggle-raw" data-bid="${escapeHtml(blk.id)}">查看源码</button><button class="btn sm primary" data-act="render-block-tex" data-bid="${escapeHtml(blk.id)}" data-retry="1">重试</button><button class="btn sm" data-act="render-block-tex" data-bid="${escapeHtml(blk.id)}">关闭</button></div></div>${inner}`;
+      }
+      extra += renderFootnoteList(blkNotes);
+    }
+
+    if (!pureBase && state.openDiffBlocks.has(blk.id) && blk.diffCompare && blk.diffCompare.length) {
+      extra += renderDiffCompareBox(blk);
+    }
+    const hasKatexError = inner.includes('class="katex-error"')
+      || extra.includes('class="katex-error"')
+      || inner.includes('data-katex-error="1"')
+      || extra.includes('data-katex-error="1"');
+    if (
+      hasKatexError
+      && !texRec
+      && state.paper
+      && state.paper.texEngineAvailable !== false
+      && blk.kind !== 'tikz'
+      && blk.kind !== 'bibliography'
+      && blk.rawTex
+    ) {
+      extra += `<div class="katex-fallback-hint"><span>检测到 KaTeX 暂不支持的语法</span><button class="btn sm primary" data-act="render-block-tex" data-bid="${escapeHtml(blk.id)}">用本地 TeX 引擎渲染本块</button></div>`;
+    }
+    if (!pureBase && state.openRawBlocks.has(blk.id)) {
+      extra += `<div class="raw-tex-box">${escapeHtml(blk.rawTex)}</div>`;
+    }
+    if (openCs.length) {
+      extra += `<div class="inline-comments">${openCs.map((c) => `<div class="inline-comment-pill" data-act="focus-comment" data-cid="${c.id}"><strong>批注：</strong>${escapeHtml(c.note)}</div>`).join('')}</div>`;
+    }
+    if (!pureBase && state.activeComposer && state.activeComposer.blockId === blk.id) {
+      extra += `
       <div class="inline-composer">
         <div class="quote-preview">${escapeHtml(state.activeComposer.quote)}</div>
         <textarea id="composerInput" placeholder="写下你的修改想法或批注（Ctrl+Enter 保存）…"></textarea>
@@ -2999,9 +4009,12 @@ function renderBlock(blk) {
         </div>
       </div>
     `;
-  }
+    }
 
-  return `<div class="${cls.join(' ')}" id="${blk.id}" data-bid="${blk.id}">${makeActionsHtml(blk)}${inner}${extra}</div>`;
+    return `<div class="${cls.join(' ')}" id="${blk.id}" data-bid="${blk.id}">${makeActionsHtml(blk)}${inner}${extra}</div>`;
+  } finally {
+    if (enterPureBase) pureBaseRenderDepth--;
+  }
 }
 
 function blockSignature(blk) {
@@ -3016,10 +4029,15 @@ function blockSignature(blk) {
   const figFlag = blk.kind === 'figure'
     ? `${state.figBust}:${allFigRels.map((rel) => `${(blk.isCover ? state.shownCovers.has(rel) : state.hiddenFigs.has(rel)) ? '1' : '0'}@${figureRevFor(rel)}`).join(',')}`
     : '';
+  const texRec = state.texRenderedBlocks.get(blk.id);
+  const texFlag = texRec
+    ? `T:${texRec.status}:${texRec.error || ''}:${texRec.dataUrl ? texRec.dataUrl.length : 0}:${texRec.token || 0}`
+    : '';
   const flags = [
     state.openRawBlocks.has(blk.id) ? 'R' : '',
     state.openDiffBlocks.has(blk.id) ? 'D' : '',
     (state.activeComposer && state.activeComposer.blockId === blk.id) ? 'C' : '',
+    texFlag,
     figFlag,
     openCs,
   ].join('#');
@@ -3075,14 +4093,8 @@ function updateDiffControls() {
   el('tocList').classList.toggle('diff-off', !state.showDiff);
 }
 
-function renderToc(force = false) {
-  if (!state.paper) {
-    el('tocList').innerHTML = '';
-    lastTocJson = '';
-    return;
-  }
-  const p = state.paper;
-  const blocks = p.blocks || [];
+function computeTocHeadingChangedSet(paper) {
+  const blocks = (paper && paper.blocks) || [];
   const headingChangedMap = new Set();
   let curHeadingAnchor = null;
   for (let idx = 0; idx < blocks.length; idx++) {
@@ -3094,21 +4106,47 @@ function renderToc(force = false) {
       headingChangedMap.add(curHeadingAnchor);
     }
   }
-  const tocSig = JSON.stringify({ toc: p.toc || [], chg: [...headingChangedMap] });
-  if (!force && tocSig === lastTocJson) return;
-  lastTocJson = tocSig;
+  return headingChangedMap;
+}
 
-  el('tocList').innerHTML = (p.toc || []).map((t) => {
+function buildTocRenderPayload(paper) {
+  if (!paper) return { tocHtml: '', tocSig: '' };
+  const headingChangedMap = computeTocHeadingChangedSet(paper);
+  const tocSig = JSON.stringify({ toc: paper.toc || [], chg: [...headingChangedMap] });
+  const tocHtml = (paper.toc || []).map((t) => {
     const plainTitle = stripLatexToPlainText(t.title);
     const renderedTitle = renderTocTitleHtml(t.title);
     const hasChg = headingChangedMap.has(t.id);
     const chgCls = hasChg ? ' has-chg' : '';
-    const curCls = t.id === state.currentTocId ? ' current' : '';
     const numPrefix = t.number ? `${escapeHtml(t.number)} ` : '';
     const tipBase = t.number ? `${t.number} ${plainTitle}` : plainTitle;
     const tipText = hasChg ? `${tipBase}（本节有修改）` : tipBase;
-    return `<button class="toc-item lvl-${t.level}${curCls}${chgCls}" data-anchor="${escapeHtml(t.id)}" title="${escapeHtml(tipText)}">${numPrefix}${renderedTitle}</button>`;
+    return `<button class="toc-item lvl-${t.level}${chgCls}" data-anchor="${escapeHtml(t.id)}" title="${escapeHtml(tipText)}">${numPrefix}${renderedTitle}</button>`;
   }).join('');
+  return { tocHtml, tocSig };
+}
+
+function renderToc(force = false) {
+  if (!state.paper) {
+    el('tocList').innerHTML = '';
+    lastTocJson = '';
+    return { tocHtml: '', tocSig: '' };
+  }
+  const p = state.paper;
+  if (!force) {
+    const quickChanged = computeTocHeadingChangedSet(p);
+    const quickSig = JSON.stringify({ toc: p.toc || [], chg: [...quickChanged] });
+    if (quickSig === lastTocJson) {
+      return { tocHtml: el('tocList').innerHTML, tocSig: quickSig };
+    }
+  }
+  const { tocHtml, tocSig } = buildTocRenderPayload(p);
+  lastTocJson = tocSig;
+  el('tocList').innerHTML = tocHtml;
+  if (state.currentTocId) {
+    setActiveToc(state.currentTocId, false);
+  }
+  return { tocHtml, tocSig };
 }
 
 function updateStatsBar() {
@@ -3283,7 +4321,8 @@ function syncPaperLayoutClasses() {
   if (el('btnTwoCol')) el('btnTwoCol').classList.toggle('active', Boolean(state.twoCol));
 }
 
-function renderPaper() {
+function renderPaper(opts = null) {
+  const wantCacheSnapshot = Boolean(opts && opts.collectCacheSnapshot);
   const sheet = el('paperSheet');
   syncPaperLayoutClasses();
   if (!state.paper) {
@@ -3291,20 +4330,43 @@ function renderPaper() {
     state.blockSigMap.clear();
     renderToc(true);
     updateStatsBar();
-    return;
+    return null;
   }
 
   const p = state.paper;
   const blocks = p.blocks || [];
   resetMediaObserver();
   state.blockSigMap.clear();
-  for (const blk of blocks) {
+  const headerHtml = renderPaperHeaderHtml(p);
+  const domParts = new Array(blocks.length);
+  const cacheParts = wantCacheSnapshot ? new Array(blocks.length) : null;
+  const openCommentBlockSet = wantCacheSnapshot ? buildOpenCommentBlockSet() : null;
+  const checkFigTransient = wantCacheSnapshot && (
+    state.hiddenFigs.size > 0
+    || state.shownCovers.size > 0
+    || (!IS_MCP_APP && state.figBust > 0)
+    || (IS_MCP_APP && mcpMediaDataCache.size > 0)
+  );
+  for (let i = 0; i < blocks.length; i++) {
+    const blk = blocks[i];
     state.blockSigMap.set(blk.id, blockSignature(blk));
+    const html = renderBlock(blk);
+    domParts[i] = html;
+    if (cacheParts) {
+      const hasTransient = (
+        openCommentBlockSet.has(blk.id)
+        || (state.activeComposer && state.activeComposer.blockId === blk.id)
+        || state.openRawBlocks.has(blk.id)
+        || state.openDiffBlocks.has(blk.id)
+        || state.texRenderedBlocks.has(blk.id)
+        || (checkFigTransient && blockHasFigureTransientState(blk, true))
+      );
+      cacheParts[i] = hasTransient ? renderBlock(blk, { pureBase: true }) : html;
+    }
   }
-  const blocksHtml = blocks.map((b) => renderBlock(b)).join('');
-  sheet.innerHTML = `${renderPaperHeaderHtml(p)}${blocksHtml}`;
+  sheet.innerHTML = `${headerHtml}${domParts.join('')}`;
   hydrateMcpMediaInNode(sheet);
-  renderToc(true);
+  const tocPayload = renderToc(true);
   updateStatsBar();
 
   if (state.activeComposer) {
@@ -3314,6 +4376,67 @@ function renderPaper() {
   if (state.searchQuery.trim()) {
     applySearchHighlights(false);
   }
+  if (!cacheParts) return null;
+  return {
+    headerHtml,
+    blocksHtml: cacheParts.join(''),
+    tocHtml: tocPayload ? tocPayload.tocHtml : '',
+    tocSig: tocPayload ? tocPayload.tocSig : '',
+  };
+}
+
+function renderPaperFromCache(cached) {
+  const sheet = el('paperSheet');
+  syncPaperLayoutClasses();
+  if (!state.paper || !cached) return false;
+
+  const p = state.paper;
+  const blocks = p.blocks || [];
+  resetMediaObserver();
+  sheet.innerHTML = `${cached.headerHtml}${cached.blocksHtml}`;
+  el('tocList').innerHTML = cached.tocHtml;
+  lastTocJson = cached.tocSig || '';
+  if (state.currentTocId) {
+    setActiveToc(state.currentTocId, false);
+  }
+
+  state.blockSigMap.clear();
+  const openCommentBlockSet = buildOpenCommentBlockSet();
+  const checkFigTransient = state.hiddenFigs.size > 0
+    || state.shownCovers.size > 0
+    || (!IS_MCP_APP && state.figBust > 0);
+  const overlayIds = [];
+
+  for (let i = 0; i < blocks.length; i++) {
+    const blk = blocks[i];
+    state.blockSigMap.set(blk.id, blockSignature(blk));
+    if (
+      openCommentBlockSet.has(blk.id)
+      || (state.activeComposer && state.activeComposer.blockId === blk.id)
+      || state.openRawBlocks.has(blk.id)
+      || state.openDiffBlocks.has(blk.id)
+      || state.texRenderedBlocks.has(blk.id)
+      || (checkFigTransient && blockHasFigureTransientState(blk, false))
+    ) {
+      overlayIds.push(blk.id);
+    }
+  }
+
+  for (const bid of overlayIds) {
+    updateSingleBlockDom(bid);
+  }
+
+  hydrateMcpMediaInNode(sheet);
+  updateStatsBar();
+
+  if (state.activeComposer) {
+    const inp = el('composerInput');
+    if (inp) inp.focus();
+  }
+  if (state.searchQuery.trim()) {
+    applySearchHighlights(false);
+  }
+  return true;
 }
 
 function updateSingleBlockDom(bid) {
@@ -3513,6 +4636,7 @@ function loadPaper(texPath, explicitDiffMode) {
 }
 
 async function loadPaperImpl(texPath, explicitDiffMode, mySeq) {
+  const loadT0 = performance.now();
   const switchingPaper = Boolean(texPath && state.paper && texPath !== state.paper.texPath);
   if (switchingPaper && !IS_MCP_APP) {
     closeEventStream(true);
@@ -3535,8 +4659,36 @@ async function loadPaperImpl(texPath, explicitDiffMode, mySeq) {
   }
 
   const samePaper = Boolean(state.paper && state.paper.texPath === data.paper.texPath);
-  const anchor = samePaper ? captureScrollAnchor() : null;
   const oldIds = samePaper ? (state.paper.blocks || []).map((b) => b.id) : [];
+  const newBlocks = (data.paper && data.paper.blocks) || [];
+  const canPatch = samePaper
+    && oldIds.length === newBlocks.length
+    && oldIds.every((id, idx) => id === newBlocks[idx].id && document.getElementById(id));
+
+  const activeRenderKey = String(data.renderKey || '');
+  const activeUiRev = String(data.uiRev || window.__LATEX_READER_UI_REV__ || '');
+  const cacheKey = makeRenderCacheKey(data.paper.texPath, activeRenderKey, activeUiRev);
+  let htmlCacheHit = canPatch ? 'patch' : 'miss';
+  let cachedRender = null;
+
+  if (!canPatch && cacheKey) {
+    const memHit = getRenderedPaperCache(cacheKey);
+    if (isValidRenderCachePayload(memHit, activeRenderKey, activeUiRev)) {
+      cachedRender = memHit;
+      htmlCacheHit = 'mem';
+    } else if (data.hasRenderCache) {
+      const srvHit = await fetchServerRenderCache(data.paper.texPath, activeRenderKey, activeUiRev);
+      if (mySeq !== loadPaperSeq) return;
+      if (isValidRenderCachePayload(srvHit, activeRenderKey, activeUiRev)) {
+        setRenderedPaperCache(cacheKey, srvHit);
+        cachedRender = srvHit;
+        htmlCacheHit = 'server';
+      }
+    }
+  }
+
+  cancelPendingCacheUpload();
+  const anchor = samePaper ? captureScrollAnchor() : null;
 
   if (!samePaper) {
     if (!IS_MCP_APP) closeEventStream(true);
@@ -3556,6 +4708,7 @@ async function loadPaperImpl(texPath, explicitDiffMode, mySeq) {
     state.shownCovers.clear();
     state.openDiffBlocks.clear();
     state.openRawBlocks.clear();
+    state.texRenderedBlocks.clear();
     state.jumpStack = [];
     state.currentTocId = null;
     tocLockUntil = 0;
@@ -3568,17 +4721,25 @@ async function loadPaperImpl(texPath, explicitDiffMode, mySeq) {
   state.diffRev = data.diffRev || null;
   state.pdfMtimeNs = Number((data.paper && data.paper.pdfMtimeNs) || 0);
   state.diffMode = (data.paper.diff && data.paper.diff.mode) || state.diffMode;
+  state.renderKey = activeRenderKey;
+  state.uiRev = activeUiRev;
   state.diffCursor = -1;
   state.loadedOnce = true;
   lastLoadCompletedAt = Date.now();
   el('pathBar').classList.add('hidden');
   rebuildCommentBlockMap();
 
-  const newBlocks = state.paper.blocks || [];
-  const canPatch = samePaper
-    && oldIds.length === newBlocks.length
-    && oldIds.every((id, idx) => id === newBlocks[idx].id && document.getElementById(id));
+  if (samePaper && state.texRenderedBlocks.size > 0) {
+    const curById = new Map(newBlocks.map((b) => [b.id, b]));
+    for (const [bid, rec] of [...state.texRenderedBlocks.entries()]) {
+      const curBlk = curById.get(bid);
+      if (!curBlk || (rec && rec.rawTexSig !== undefined && rec.rawTexSig !== String(curBlk.rawTex || ''))) {
+        state.texRenderedBlocks.delete(bid);
+      }
+    }
+  }
 
+  const renderT0 = performance.now();
   if (canPatch) {
     for (const blk of newBlocks) {
       const nextSig = blockSignature(blk);
@@ -3589,9 +4750,24 @@ async function loadPaperImpl(texPath, explicitDiffMode, mySeq) {
     renderToc(false);
     updateStatsBar();
     if (state.searchQuery.trim()) applySearchHighlights(false);
+  } else if (cachedRender) {
+    renderPaperFromCache(cachedRender);
   } else {
-    renderPaper();
+    const built = renderPaper({ collectCacheSnapshot: Boolean(cacheKey) });
+    if (cacheKey && built) {
+      const cachePayload = {
+        renderKey: activeRenderKey,
+        uiRev: activeUiRev,
+        headerHtml: built.headerHtml,
+        blocksHtml: built.blocksHtml,
+        tocHtml: built.tocHtml,
+        tocSig: built.tocSig,
+      };
+      setRenderedPaperCache(cacheKey, cachePayload);
+      scheduleSaveRenderCache(state.paper.texPath, activeRenderKey, activeUiRev, cachePayload);
+    }
   }
+  const renderElapsedMs = performance.now() - renderT0;
 
   renderComments();
   if (samePaper && anchor) {
@@ -3605,7 +4781,16 @@ async function loadPaperImpl(texPath, explicitDiffMode, mySeq) {
   if (!IS_MCP_APP && (!samePaper || !activeEventSource)) {
     scheduleEventStream(state.paper.texPath);
   }
-  requestAnimationFrame(() => syncTocFromScroll(!samePaper));
+  requestAnimationFrame(() => syncTocFromScroll(!canPatch));
+  window.__LR_LAST_LOAD_METRICS__ = {
+    texPath: state.paper.texPath,
+    blocks: newBlocks.length,
+    paperCacheHit: data.paperCacheHit || 'miss',
+    htmlCacheHit,
+    totalMs: Math.round(performance.now() - loadT0),
+    renderMs: Math.round(renderElapsedMs),
+    patched: Boolean(canPatch),
+  };
 }
 
 async function handleTickPayload(d) {
@@ -3940,11 +5125,13 @@ el('btnMarkReviewed').onclick = async () => {
   const res = await callTool('app_mark_reviewed', { tex_path: state.paper.texPath });
   const data = res && res.structuredContent;
   if (data && data.ok) {
+    cancelPendingCacheUpload();
     state.paper = data.paper;
     state.comments = data.comments || [];
     state.recent = data.recent || state.recent;
     state.diffRev = data.diffRev || null;
     state.diffMode = (data.paper.diff && data.paper.diff.mode) || 'review';
+    state.renderKey = String(data.renderKey || '');
     state.diffCursor = -1;
     state.openDiffBlocks.clear();
     rebuildCommentBlockMap();
@@ -4577,7 +5764,56 @@ el('paperSheet').addEventListener('click', async (e) => {
   const actEl = e.target.closest('[data-act]');
   if (!actEl) return;
   const act = actEl.dataset.act;
-  if (act === 'toggle-raw') {
+  if (act === 'render-block-tex') {
+    if (!state.paper) return;
+    const bid = actEl.dataset.bid;
+    const blk = findBlockById(bid);
+    if (!blk || !blk.rawTex) return;
+    const isRetry = actEl.dataset.retry === '1';
+    if (state.texRenderedBlocks.has(bid) && !isRetry) {
+      state.texRenderedBlocks.delete(bid);
+      if (!updateSingleBlockDom(bid)) renderPaper();
+      return;
+    }
+    const texPath = state.paper.texPath;
+    const rawTex = String(blk.rawTex || '');
+    const token = ++texRenderSeq;
+    setTexRenderedBlock(bid, { status: 'loading', rawTexSig: rawTex, token });
+    if (!updateSingleBlockDom(bid)) renderPaper();
+    try {
+      const res = await callTool('app_render_block_tex', {
+        tex_path: texPath,
+        block_id: bid,
+        raw_tex: rawTex,
+        w: 1200,
+      });
+      if (!state.paper || state.paper.texPath !== texPath) return;
+      const curRec = state.texRenderedBlocks.get(bid);
+      if (!curRec || curRec.token !== token) return;
+      const d = res && res.structuredContent;
+      if (d && d.ok && d.dataUrl) {
+        setTexRenderedBlock(bid, { status: 'ok', dataUrl: d.dataUrl, rawTexSig: rawTex, token });
+      } else {
+        setTexRenderedBlock(bid, {
+          status: 'error',
+          error: (d && d.error) || '本地 TeX 引擎渲染失败',
+          rawTexSig: rawTex,
+          token,
+        });
+      }
+    } catch (err) {
+      if (!state.paper || state.paper.texPath !== texPath) return;
+      const curRec = state.texRenderedBlocks.get(bid);
+      if (!curRec || curRec.token !== token) return;
+      setTexRenderedBlock(bid, {
+        status: 'error',
+        error: (err && err.message) || '本地 TeX 渲染请求异常',
+        rawTexSig: rawTex,
+        token,
+      });
+    }
+    if (!updateSingleBlockDom(bid)) renderPaper();
+  } else if (act === 'toggle-raw') {
     const bid = actEl.dataset.bid;
     if (state.openRawBlocks.has(bid)) state.openRawBlocks.delete(bid);
     else state.openRawBlocks.add(bid);
@@ -4601,11 +5837,14 @@ el('paperSheet').addEventListener('click', async (e) => {
     });
     const d = res && res.structuredContent;
     if (d && d.ok) {
+      cancelPendingCacheUpload();
       state.paper = d.paper;
       state.comments = d.comments || [];
       state.recent = d.recent || state.recent;
       state.diffRev = d.diffRev || null;
+      state.renderKey = String(d.renderKey || '');
       state.openDiffBlocks.delete(bid);
+      state.texRenderedBlocks.delete(bid);
       rebuildCommentBlockMap();
       renderPaper();
       renderComments();

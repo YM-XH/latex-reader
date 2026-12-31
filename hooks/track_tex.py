@@ -67,12 +67,110 @@ def _save_turn_state(state: dict[str, Any]) -> None:
             pass
 
 
+_CMD_TEX_QUOTED_RE = re.compile(r"""["']([^"'\r\n]{1,320}\.(?:tex|bib))["']""", re.I)
+_CMD_TEX_BARE_RE = re.compile(
+    r"""(?<![\w.])((?:[A-Za-z]:[\\/]|/)[^\s"'|<>();,=]{1,320}\.(?:tex|bib)|[^\s"'|<>();,=]{1,260}\.(?:tex|bib))\b""",
+    re.I,
+)
+
+
 def _extract_path(args: dict[str, Any]) -> Path | None:
     for key in ("Path", "path", "TargetFile", "targetFile", "FilePath", "filePath"):
         val = args.get(key)
         if isinstance(val, str) and val.strip():
             return Path(val.strip())
     return None
+
+
+def _extract_command_line(args: dict[str, Any]) -> str:
+    for key in ("CommandLine", "commandLine", "command", "cmd"):
+        val = args.get(key)
+        if isinstance(val, str) and val.strip():
+            return val
+    return ""
+
+
+def _resolve_hook_cwd(payload: dict[str, Any], args: dict[str, Any]) -> Path | None:
+    for cand in (
+        args.get("Cwd"),
+        args.get("cwd"),
+        payload.get("cwd"),
+    ):
+        if isinstance(cand, str) and cand.strip():
+            p = Path(cand.strip())
+            if p.is_dir():
+                return p
+    ws = payload.get("workspacePaths") or payload.get("workspaceUris") or []
+    if isinstance(ws, list):
+        for item in ws:
+            if not isinstance(item, str) or not item.strip():
+                continue
+            s = item.strip()
+            if s.startswith("file:///"):
+                s = s[8:]
+            p = Path(s)
+            if p.is_dir():
+                return p
+    return None
+
+
+def _extract_tex_paths_from_text(text: str, cwd: Path | None = None) -> list[Path]:
+    if not text or (".tex" not in text.lower() and ".bib" not in text.lower()):
+        return []
+    raw_matches: list[str] = []
+    for m in _CMD_TEX_QUOTED_RE.finditer(text):
+        raw_matches.append(m.group(1))
+    for m in _CMD_TEX_BARE_RE.finditer(text):
+        raw_matches.append(m.group(1))
+
+    out: list[Path] = []
+    seen: set[str] = set()
+    for raw in raw_matches[:40]:
+        s = raw.strip().strip("`'\"")
+        if not s or "\x00" in s:
+            continue
+        # Handle Python escaped backslashes (e.g. "D:\\YM\\paper\\main.tex") without turning UNC \\server into \server
+        if re.match(r"^[A-Za-z]:\\\\", s):
+            s = s.replace("\\\\", "\\")
+        elif s.startswith("\\\\") or s.startswith("//"):
+            continue
+        else:
+            s = s.replace("\\\\", "\\")
+        if any(ch in s for ch in ("*", "?", "<", ">", "|")):
+            continue
+        try:
+            p = Path(s)
+            if not p.is_absolute():
+                if cwd is None:
+                    continue
+                p = cwd / p
+            if p.suffix.lower() not in {".tex", ".bib"}:
+                continue
+            if p.name.lower().endswith("_backup.tex") or ".system_generated" in p.parts:
+                continue
+            rp = p.resolve()
+            key = os.path.normcase(str(rp))
+            if key not in seen:
+                seen.add(key)
+                out.append(rp)
+        except (OSError, ValueError):
+            continue
+    return out
+
+
+def _extract_result_text(payload: dict[str, Any]) -> str:
+    res = payload.get("result")
+    if isinstance(res, str):
+        return res[:16384]
+    if isinstance(res, dict):
+        parts: list[str] = []
+        for k in ("output", "stdout", "content", "text", "CommandOutput"):
+            v = res.get(k)
+            if isinstance(v, str) and v:
+                parts.append(v[:8192])
+        if parts:
+            return "\n".join(parts)
+    return ""
 
 
 def _ensure_server_path() -> None:
@@ -358,57 +456,192 @@ def _resolve_owning_main_tex(edited_path: Path) -> Path | None:
     return cur
 
 
+def _record_tracked_tex_change(
+    path: Path,
+    *,
+    tool_name: str,
+    tool_args: dict[str, Any],
+    conv_id: str,
+    step_idx: int,
+) -> None:
+    if not path.is_file():
+        return
+    _ensure_server_path()
+    from comment_store import save_app_state  # noqa: E402
+    from diff_tracker import record_ai_edit  # noqa: E402
+
+    main_tex = _resolve_owning_main_tex(path)
+    if main_tex is None or not main_tex.is_file() or main_tex.suffix.lower() != ".tex":
+        return
+    save_app_state(DEFAULT_DATA_DIR, str(main_tex))
+    if path.suffix.lower() == ".tex":
+        state = _load_turn_state()
+        entry = state.get(conv_id) if conv_id else None
+        turn_id = entry.get("turnId") if isinstance(entry, dict) else None
+        record_ai_edit(
+            DEFAULT_DATA_DIR,
+            edited_path=path,
+            main_tex=main_tex,
+            tool_name=tool_name,
+            tool_args=tool_args,
+            conv_id=conv_id or None,
+            turn_id=turn_id,
+        )
+        if conv_id:
+            if not isinstance(entry, dict):
+                entry = {"turnId": turn_id}
+            entry["pendingPill"] = {
+                "texPath": str(main_tex),
+                "mainFile": main_tex.name,
+                "editedStepIdx": step_idx,
+            }
+            entry["updatedAt"] = time.time()
+            state[conv_id] = entry
+            _save_turn_state(state)
+
+
+def _handle_pre_tool_use(payload: dict[str, Any], conv_id: str) -> None:
+    try:
+        tool_call = payload.get("toolCall") or {}
+        tool_name = str(tool_call.get("name") or "")
+        args = tool_call.get("args") or {}
+        if tool_name == "run_command" and isinstance(args, dict):
+            cmdline = _extract_command_line(args)
+            cwd = _resolve_hook_cwd(payload, args)
+            cands = _extract_tex_paths_from_text(cmdline, cwd)
+            if cands and conv_id:
+                snap: dict[str, list[int] | None] = {}
+                existing_mains: set[Path] = set()
+                for p in cands:
+                    key = str(p)
+                    if p.is_file():
+                        try:
+                            st = p.stat()
+                            snap[key] = [int(st.st_mtime_ns), int(st.st_size)]
+                            if p.suffix.lower() == ".tex":
+                                existing_mains.add(p)
+                        except OSError:
+                            snap[key] = None
+                    else:
+                        snap[key] = None
+                if existing_mains:
+                    try:
+                        _ensure_server_path()
+                        from diff_tracker import sync_latest_snapshots  # noqa: E402
+
+                        seen_mains: set[str] = set()
+                        for ep in existing_mains:
+                            mt = _resolve_owning_main_tex(ep)
+                            if mt and mt.is_file() and str(mt) not in seen_mains:
+                                seen_mains.add(str(mt))
+                                sync_latest_snapshots(DEFAULT_DATA_DIR, mt)
+                    except Exception:
+                        pass
+                state = _load_turn_state()
+                entry = state.get(conv_id)
+                if not isinstance(entry, dict):
+                    entry = {"turnId": None, "pendingPill": None}
+                entry["preRunTex"] = snap
+                entry["preRunTs"] = time.time()
+                entry["updatedAt"] = time.time()
+                state[conv_id] = entry
+                _save_turn_state(state)
+    except Exception:
+        pass
+    _emit_json({})
+
+
 def _handle_post_tool_use(payload: dict[str, Any], conv_id: str) -> None:
     if not payload.get("error"):
         tool_call = payload.get("toolCall") or {}
+        tool_name = str(tool_call.get("name") or "")
         args = tool_call.get("args") or {}
+        step_idx = int(payload.get("stepIdx") or 0)
         if isinstance(args, dict):
-            path = _extract_path(args)
-            if (
-                path
-                and path.suffix.lower() in {".tex", ".bib"}
-                and not path.name.lower().endswith("_backup.tex")
-                and ".system_generated" not in path.parts
-            ):
+            if tool_name == "run_command":
                 try:
-                    if path.is_file():
-                        _ensure_server_path()
-                        from comment_store import save_app_state  # noqa: E402
-                        from diff_tracker import record_ai_edit  # noqa: E402
+                    cmdline = _extract_command_line(args)
+                    res_text = _extract_result_text(payload)
+                    cwd = _resolve_hook_cwd(payload, args)
+                    state = _load_turn_state()
+                    entry = state.get(conv_id) if conv_id else None
+                    pre_run = (entry.get("preRunTex") if isinstance(entry, dict) else None) or {}
+                    pre_ts = float((entry.get("preRunTs") if isinstance(entry, dict) else 0.0) or 0.0)
+                    if isinstance(entry, dict) and "preRunTex" in entry:
+                        entry.pop("preRunTex", None)
+                        entry.pop("preRunTs", None)
+                        entry["updatedAt"] = time.time()
+                        state[conv_id] = entry
+                        _save_turn_state(state)
 
-                        main_tex = _resolve_owning_main_tex(path)
-                        if (
-                            main_tex is not None
-                            and main_tex.is_file()
-                            and main_tex.suffix.lower() == ".tex"
-                        ):
-                            save_app_state(DEFAULT_DATA_DIR, str(main_tex))
-                            if path.suffix.lower() == ".tex":
-                                state = _load_turn_state()
-                                entry = state.get(conv_id) if conv_id else None
-                                turn_id = entry.get("turnId") if isinstance(entry, dict) else None
-                                record_ai_edit(
-                                    DEFAULT_DATA_DIR,
-                                    edited_path=path,
-                                    main_tex=main_tex,
-                                    tool_name=str(tool_call.get("name") or ""),
-                                    tool_args=args,
-                                    conv_id=conv_id or None,
-                                    turn_id=turn_id,
-                                )
-                                if conv_id:
-                                    if not isinstance(entry, dict):
-                                        entry = {"turnId": turn_id}
-                                    entry["pendingPill"] = {
-                                        "texPath": str(main_tex),
-                                        "mainFile": main_tex.name,
-                                        "editedStepIdx": int(payload.get("stepIdx") or 0),
-                                    }
-                                    entry["updatedAt"] = time.time()
-                                    state[conv_id] = entry
-                                    _save_turn_state(state)
+                    cands: list[Path] = []
+                    seen: set[str] = set()
+                    for p in (
+                        _extract_tex_paths_from_text(cmdline, cwd)
+                        + _extract_tex_paths_from_text(res_text, cwd)
+                        + [Path(k) for k in pre_run.keys()]
+                    ):
+                        k = os.path.normcase(str(p))
+                        if k not in seen:
+                            seen.add(k)
+                            cands.append(p)
+
+                    now = time.time()
+                    pre_norm = {os.path.normcase(k): v for k, v in pre_run.items()}
+                    modified: list[Path] = []
+                    for p in cands:
+                        if not p.is_file():
+                            continue
+                        try:
+                            st = p.stat()
+                        except OSError:
+                            continue
+                        k = os.path.normcase(str(p))
+                        if k in pre_norm:
+                            prev_meta = pre_norm[k]
+                            if prev_meta is None:
+                                # File did not exist before run_command (newly created or moved here)
+                                modified.append(p)
+                            elif (
+                                isinstance(prev_meta, list)
+                                and len(prev_meta) == 2
+                                and (int(st.st_mtime_ns) != int(prev_meta[0]) or int(st.st_size) != int(prev_meta[1]))
+                            ):
+                                modified.append(p)
+                        else:
+                            # Mentioned only in stdout/output (e.g. python script wrote it): require fresh mtime
+                            cutoff = (pre_ts - 1.5) if pre_ts > 0 else (now - 15.0)
+                            if st.st_mtime >= cutoff:
+                                modified.append(p)
+
+                    for mp in modified:
+                        _record_tracked_tex_change(
+                            mp,
+                            tool_name=tool_name,
+                            tool_args=args,
+                            conv_id=conv_id,
+                            step_idx=step_idx,
+                        )
                 except Exception:
                     pass
+            else:
+                path = _extract_path(args)
+                if (
+                    path
+                    and path.suffix.lower() in {".tex", ".bib"}
+                    and not path.name.lower().endswith("_backup.tex")
+                    and ".system_generated" not in path.parts
+                ):
+                    try:
+                        _record_tracked_tex_change(
+                            path,
+                            tool_name=tool_name,
+                            tool_args=args,
+                            conv_id=conv_id,
+                            step_idx=step_idx,
+                        )
+                    except Exception:
+                        pass
     _emit_json({})
 
 
@@ -432,6 +665,9 @@ def main() -> None:
             return
         if hook_event == "PostInvocation":
             _handle_post_invocation(payload, conv_id)
+            return
+        if hook_event == "PreToolUse":
+            _handle_pre_tool_use(payload, conv_id)
             return
         _handle_post_tool_use(payload, conv_id)
     except Exception:

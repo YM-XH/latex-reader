@@ -342,6 +342,17 @@ def _register_antigravity_mcp_app() -> None:
     def app_get_tikz(tex_path: str, hash: str) -> CallToolResult:
         return _dispatch_viewer_app("app_get_tikz", {"tex_path": tex_path, "hash": hash})
 
+    @mcp.tool(name="app_render_block_tex", annotations=_READ_ONLY, meta=_APP_ONLY, structured_output=False)
+    def app_render_block_tex(tex_path: str, block_id: str = "", raw_tex: str = "", w: int = 1200) -> CallToolResult:
+        try:
+            clamped_w = max(400, min(2000, int(w)))
+        except (TypeError, ValueError):
+            clamped_w = 1200
+        a: dict[str, Any] = {"tex_path": tex_path, "block_id": block_id, "w": clamped_w}
+        if raw_tex:
+            a["raw_tex"] = raw_tex
+        return _dispatch_viewer_app("app_render_block_tex", a)
+
     @mcp.tool(name="app_synctex_edit", annotations=_READ_ONLY, meta=_APP_ONLY, structured_output=False)
     def app_synctex_edit(tex_path: str, page: int, x: float, y: float) -> CallToolResult:
         return _dispatch_viewer_app("app_synctex_edit", {"tex_path": tex_path, "page": page, "x": x, "y": y})
@@ -353,6 +364,32 @@ def _register_antigravity_mcp_app() -> None:
     @mcp.tool(name="app_open_release", annotations=LOCAL_UPDATE, meta=_APP_ONLY, structured_output=False)
     def app_open_release(url: str) -> CallToolResult:
         return _dispatch_viewer_app("app_open_release", {"url": url})
+
+    @mcp.tool(name="app_get_render_cache", annotations=_READ_ONLY, meta=_APP_ONLY, structured_output=False)
+    def app_get_render_cache(tex_path: str, render_key: str, ui_rev: str) -> CallToolResult:
+        return _dispatch_viewer_app(
+            "app_get_render_cache",
+            {"tex_path": tex_path, "render_key": render_key, "ui_rev": ui_rev},
+        )
+
+    @mcp.tool(name="app_save_render_cache", annotations=LOCAL_UPDATE, meta=_APP_ONLY, structured_output=False)
+    def app_save_render_cache(
+        tex_path: str,
+        render_key: str,
+        ui_rev: str,
+        encoding: str = "gzip+base64",
+        data: str = "",
+    ) -> CallToolResult:
+        return _dispatch_viewer_app(
+            "app_save_render_cache",
+            {
+                "tex_path": tex_path,
+                "render_key": render_key,
+                "ui_rev": ui_rev,
+                "encoding": encoding,
+                "data": data,
+            },
+        )
 
 
 if os.environ.get("LATEX_READER_NO_MCP_APP") != "1":

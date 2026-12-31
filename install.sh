@@ -198,9 +198,21 @@ cat > "${INSTALL_DIR}/hooks.json" <<EOF
         "timeout": 5
       }
     ],
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${VENV_PY} -X utf8 hooks/track_tex.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
-        "matcher": "edit_file|write_file|replace_file_content|multi_replace_file_content|write_to_file",
+        "matcher": "edit_file|write_file|replace_file_content|multi_replace_file_content|write_to_file|run_command",
         "hooks": [
           {
             "type": "command",
